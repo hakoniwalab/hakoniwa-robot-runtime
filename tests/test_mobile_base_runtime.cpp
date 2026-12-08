@@ -265,7 +265,17 @@ int main()
     assert(command(plant->applied, "car2_drive_left").value < 0.0);
     assert(command(plant->applied, "car2_drive_right").value < 0.0);
 
+    // State outputs go out on the clock grid (k * 20 ms from time 0), not at the
+    // first step: the first 2 ms step publishes nothing, the step ending at 20 ms does.
+    assert(joint_writer->outputs.empty());
+    assert(multi_dof_writer->outputs.empty());
+    for (int i = 1; i < 10; ++i) {
+        (void)runtime->step();
+    }
     assert(joint_writer->outputs.size() == 1);
+    assert(joint_writer->outputs.front().simulation_time_usec == 20'000);
+    assert(multi_dof_writer->outputs.size() == 1);
+    assert(multi_dof_writer->outputs.front().simulation_time_usec == 20'000);
     const auto& joints = joint_writer->outputs.front();
     assert(joints.names.size() == 8);
     assert(joints.names.size() == joints.position.size());

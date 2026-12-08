@@ -1,4 +1,5 @@
 #include "runtime/publisher/joint_state_publisher.hpp"
+#include "runtime/publisher/publish_grid.hpp"
 
 #include <cmath>
 #include <limits>
@@ -31,6 +32,7 @@ JointStatePublisher::JointStatePublisher(
         throw std::invalid_argument("joint state update period is not representable");
     }
     update_period_usec_ = static_cast<std::uint64_t>(std::llround(period_usec));
+    next_publish_time_usec_ = first_grid_publish_time(update_period_usec_);
     std::unordered_set<std::string> names;
     std::unordered_set<std::string> actuator_ids;
     for (const auto& binding : bindings_) {
@@ -55,7 +57,7 @@ ComponentStatus JointStatePublisher::publish(
         return {component_id_, ComponentState::Error,
             "RobotState sample time does not match runtime context"};
     }
-    if (!publish_ready_ && context.simulation_time_usec < next_publish_time_usec_) {
+    if (context.simulation_time_usec < next_publish_time_usec_) {
         return {component_id_, ComponentState::Ready, {}};
     }
     std::unordered_map<std::string_view, const ActuatorState*> states;
@@ -89,20 +91,14 @@ ComponentStatus JointStatePublisher::publish(
         return {component_id_, ComponentState::Degraded,
             "failed to send joint state output"};
     }
-    publish_ready_ = false;
-    if (context.simulation_time_usec
-        > std::numeric_limits<std::uint64_t>::max() - update_period_usec_) {
-        next_publish_time_usec_ = std::numeric_limits<std::uint64_t>::max();
-    } else {
-        next_publish_time_usec_ = context.simulation_time_usec + update_period_usec_;
-    }
+    next_publish_time_usec_ = next_grid_publish_time(
+        context.simulation_time_usec, update_period_usec_);
     return {component_id_, ComponentState::Ready, {}};
 }
 
 void JointStatePublisher::reset() noexcept
 {
-    next_publish_time_usec_ = 0;
-    publish_ready_ = true;
+    next_publish_time_usec_ = first_grid_publish_time(update_period_usec_);
     writer_->reset();
 }
 
