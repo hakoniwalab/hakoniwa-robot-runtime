@@ -58,7 +58,6 @@ private:
     std::uint64_t update_period_usec_ {0};
     std::shared_ptr<IMultiDofJointStateWriter> writer_;
     std::uint64_t next_publish_time_usec_ {0};
-    bool publish_ready_ {true};
 };
 
 } // namespace hakoniwa::robot_runtime::runtime
