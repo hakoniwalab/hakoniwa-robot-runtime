@@ -5,6 +5,7 @@
 #include "runner/hakoniwa/hakoniwa_asset_driver.hpp"
 
 #include <cassert>
+#include <chrono>
 #include <memory>
 #include <string>
 #include <vector>
@@ -80,6 +81,22 @@ std::vector<std::string> run(Callbacks& callbacks)
 
 int main()
 {
+    {
+        Callbacks callbacks;
+        const auto default_wait_is_fast = [&callbacks] {
+            using Clock = std::chrono::steady_clock;
+            const auto deadline = Clock::now() + std::chrono::milliseconds(500);
+            for (int i = 0; i < 1000; ++i) {
+                callbacks.IHakoniwaAssetDriverCallbacks::wait_for_input();
+                if (Clock::now() >= deadline) {
+                    return false;
+                }
+            }
+            return true;
+        };
+        // A retry allows for an unusually long scheduler stall during one sample.
+        assert(default_wait_is_fast() || default_wait_is_fast());
+    }
     {
         // Without lockstep: step, then wait for time.
         Callbacks callbacks;

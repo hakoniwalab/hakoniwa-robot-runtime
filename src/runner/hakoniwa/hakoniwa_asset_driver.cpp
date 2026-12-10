@@ -4,10 +4,8 @@
 #include <iostream>
 #include <limits>
 #include <stdexcept>
-#include <utility>
-
-#include <chrono>
 #include <thread>
+#include <utility>
 
 namespace hakoniwa::robot_runtime::runner::detail {
 
@@ -15,7 +13,7 @@ std::atomic<HakoniwaAssetDriver*> HakoniwaAssetDriver::active_instance_ {nullptr
 
 void IHakoniwaAssetDriverCallbacks::wait_for_input() noexcept
 {
-    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    std::this_thread::yield();
 }
 
 int HakoniwaAssetApi::register_asset(
