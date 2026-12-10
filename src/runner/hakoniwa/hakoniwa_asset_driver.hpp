@@ -27,7 +27,9 @@ public:
     [[nodiscard]] virtual bool should_stop() const noexcept = 0;
     /** Zero for a normal stop; non-zero lets fail-stop propagate to the process. */
     [[nodiscard]] virtual int stop_result() const noexcept { return 0; }
-    /** Real-time backoff while an input is incomplete; overridable by tests. */
+    /** Yield while polling for lockstep input. A 1 ms sleep can cost a full
+     * 15.6 ms timer tick on Windows. Polling can keep one CPU core busy while
+     * waiting. The realtime pacer handles wall-clock pacing in batches. */
     virtual void wait_for_input() noexcept;
     /** Lockstep: false while an input the next step waits for has not arrived
      * (runner::ILockstepInput); the Driver then neither steps nor advances time. */

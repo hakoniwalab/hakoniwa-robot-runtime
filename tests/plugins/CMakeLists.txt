@@ -1,4 +1,5 @@
-# Plugin contract tests (PDU headers only, no Hakoniwa, MuJoCo or ROS libraries).
+# Plugin contract tests (PDU headers only, no MuJoCo or ROS libraries).
+# The lockstep driver test also runs when the Hakoniwa Asset library is installed.
 #
 #   cmake -S tests/plugins -B /tmp/hako-plugin-test -DCMAKE_BUILD_TYPE=Debug \
 #         -DNLOHMANN_JSON_INCLUDE_DIR=<dir that contains nlohmann/json.hpp>
@@ -32,6 +33,19 @@ endif()
 enable_testing()
 add_test(NAME hako-runtime-source-catalog
     COMMAND "${CMAKE_COMMAND}" -P "${RUNTIME_ROOT}/tests/check_runtime_sources.cmake")
+
+find_package(hakoniwa-core CONFIG QUIET
+    PATHS "${HAKONIWA_FOUNDATION_PREFIX}" NO_DEFAULT_PATH)
+if(TARGET hakoniwa-core::assets)
+    add_executable(hako-asset-driver-lockstep-test
+        ${RUNTIME_ROOT}/tests/test_hakoniwa_asset_driver_lockstep.cpp
+        ${HAKO_RUNTIME_HAKONIWA_ASSET_DRIVER_SOURCES})
+    target_compile_features(hako-asset-driver-lockstep-test PRIVATE cxx_std_20)
+    target_compile_options(hako-asset-driver-lockstep-test PRIVATE -Wall -Wextra)
+    target_include_directories(hako-asset-driver-lockstep-test PRIVATE ${HAKO_RUNTIME_SRC_DIR})
+    target_link_libraries(hako-asset-driver-lockstep-test PRIVATE hakoniwa-core::assets)
+    add_test(NAME hako-asset-driver-lockstep-test COMMAND hako-asset-driver-lockstep-test)
+endif()
 
 # The sample plugin and its broken variants for the loader checks.
 function(add_hold_target_plugin name)
