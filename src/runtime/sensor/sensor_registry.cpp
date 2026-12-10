@@ -82,10 +82,42 @@ const sa::HostModelImplementation* SensorImplementationRegistry::find_host_model
     return found == host_models_.end() ? nullptr : found->second;
 }
 
+bool SensorImplementationRegistry::set_ray_caster_provider(
+    const sa::RayCasterProvider* provider,
+    std::string* error)
+{
+    const auto fail = [error](std::string message) {
+        if (error != nullptr) {
+            *error = std::move(message);
+        }
+        return false;
+    };
+    if (provider == nullptr) {
+        return fail("ray caster provider descriptor is null");
+    }
+    if (provider->version != sa::kRayCasterProviderVersion) {
+        return fail("ray caster provider descriptor has version " + std::to_string(provider->version)
+            + ", expected " + std::to_string(sa::kRayCasterProviderVersion));
+    }
+    if (provider->name == nullptr || provider->name[0] == '\0') {
+        return fail("ray caster provider descriptor has no name");
+    }
+    if (provider->create_world == nullptr) {
+        return fail(std::string("ray caster provider ") + provider->name + " has no create_world");
+    }
+    if (ray_caster_provider_ != nullptr) {
+        return fail(std::string("a second ray caster provider: ") + provider->name
+            + " (already " + ray_caster_provider_->name + ")");
+    }
+    ray_caster_provider_ = provider;
+    return true;
+}
+
 void SensorImplementationRegistry::clear()
 {
     implementations_.clear();
     host_models_.clear();
+    ray_caster_provider_ = nullptr;
 }
 
 SensorImplementationRegistry& sensor_implementation_registry()

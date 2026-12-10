@@ -1,6 +1,7 @@
 #pragma once
 
 #include "hakoniwa/sensor_adapter/force_torque_vibration.hpp"
+#include "hakoniwa/sensor_adapter/ray_caster_provider.hpp"
 #include "hakoniwa/sensor_adapter/sensor_adapter_implementation.hpp"
 
 #include <map>
@@ -42,6 +43,20 @@ public:
         std::string* error = nullptr);
     [[nodiscard]] const ::hakoniwa::sensor_adapter::HostModelImplementation* find_host_models(
         const std::string& name) const;
+    /**
+     * The ray caster an implementation provides (hakoniwa-sensor-adapter
+     * RayCasterProvider, RCP-*). Optional, at most one (RCP-210). Fails on a
+     * null descriptor, another descriptor version, an empty name, a null
+     * create_world, or a second provider.
+     */
+    [[nodiscard]] bool set_ray_caster_provider(
+        const ::hakoniwa::sensor_adapter::RayCasterProvider* provider,
+        std::string* error = nullptr);
+    /** The registered provider, or nullptr: the world casts rays itself. */
+    [[nodiscard]] const ::hakoniwa::sensor_adapter::RayCasterProvider* ray_caster_provider() const
+    {
+        return ray_caster_provider_;
+    }
     void clear();
 
 private:
@@ -49,6 +64,7 @@ private:
         implementations_;
     std::map<std::string, const ::hakoniwa::sensor_adapter::HostModelImplementation*>
         host_models_;
+    const ::hakoniwa::sensor_adapter::RayCasterProvider* ray_caster_provider_ {nullptr};
 };
 
 /** The process-wide registry that the application fills at start-up. */
