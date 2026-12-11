@@ -465,7 +465,29 @@ MujocoSensorStage::MujocoSensorStage(
                 throw std::invalid_argument(owner + ": implementation " + config.implementation
                     + " has no " + config.type + " adapter");
             }
-            if (!ray_caster_factory) {
+            // The implementation's ray caster when one is registered and
+            // serves this world (RCP-200); otherwise the world's own.
+            if (!ray_world_tried_) {
+                ray_world_tried_ = true;
+                if (const auto* provider = registry.ray_caster_provider()) {
+                    sa::RayCastWorldSetup world_setup;
+                    world_setup.physics = sa::RayCastPhysics::kMujoco;
+                    world_setup.physics_version = static_cast<std::uint32_t>(mjVERSION_HEADER);
+                    world_setup.model = model_;
+                    world_setup.data = data_;
+                    std::string world_error;
+                    ray_world_ = provider->create_world(world_setup, world_error);
+                    if (ray_world_ == nullptr) {
+                        std::cerr << "[WARN] ray caster provider " << provider->name
+                                  << " refused this world, the world casts rays itself: " << world_error
+                                  << std::endl;
+                    } else {
+                        std::cerr << "[INFO] rays are cast by the ray caster provider " << provider->name
+                                  << std::endl;
+                    }
+                }
+            }
+            if (!ray_caster_factory && ray_world_ == nullptr) {
                 throw std::invalid_argument(owner + ": the world provides no ray caster");
             }
             mjtNum mount_rotation[9];
@@ -477,7 +499,20 @@ MujocoSensorStage::MujocoSensorStage(
             mount.position_m = config.position_m;
             mount.orientation_wxyz = {q[0], q[1], q[2], q[3]};
             mount.exclude_root_body = config.exclude_mjcf_body;
-            sensor->ray_caster = ray_caster_factory(mount);
+            if (ray_world_ != nullptr) {
+                sa::RayCasterMount provider_mount;
+                provider_mount.body = mount.body;
+                provider_mount.position_m = mount.position_m;
+                provider_mount.orientation_wxyz = mount.orientation_wxyz;
+                provider_mount.exclude_root_body = mount.exclude_root_body;
+                std::string caster_error;
+                sensor->ray_caster = ray_world_->create_caster(provider_mount, caster_error);
+                if (sensor->ray_caster == nullptr) {
+                    throw std::invalid_argument(owner + ": " + caster_error);
+                }
+            } else {
+                sensor->ray_caster = ray_caster_factory(mount);
+            }
             if (sensor->ray_caster == nullptr) {
                 throw std::invalid_argument(owner + ": the world provides no ray caster");
             }
@@ -1034,6 +1069,13 @@ void MujocoSensorStage::step(runtime::RobotState& state)
     } else if (needs_kinematics_) {
         // Geom poses at the state after the step, for the rays.
         mj_forward(model_, data_);
+    }
+    if (ray_world_ != nullptr) {
+        // After the step and before any sensor of it casts (RCP-050).
+        std::string error;
+        if (!ray_world_->begin_step(error)) {
+            throw std::runtime_error("sensor stage: ray caster world: " + error);
+        }
     }
 
     state.sensor_readings.clear();

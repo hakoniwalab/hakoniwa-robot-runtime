@@ -140,6 +140,11 @@ private:
     // (step(): the first step after reset uses mj_forward's acceleration).
     std::vector<double> previous_qvel_;
     bool has_previous_qvel_ {false};
+    // The implementation's ray caster world (RCP-040), shared by every ray
+    // sensor; null when the world casts rays itself. Declared before the
+    // sensors so that their casters go first.
+    std::unique_ptr<::hakoniwa::sensor_adapter::IRayCastWorld> ray_world_;
+    bool ray_world_tried_ {false};
     std::vector<std::unique_ptr<Sensor>> sensors_;
 };
 
