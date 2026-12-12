@@ -475,6 +475,7 @@ MujocoSensorStage::MujocoSensorStage(
                     world_setup.physics_version = static_cast<std::uint32_t>(mjVERSION_HEADER);
                     world_setup.model = model_;
                     world_setup.data = data_;
+                    world_setup.threads = world_.ray_cast_threads;
                     std::string world_error;
                     ray_world_ = provider->create_world(world_setup, world_error);
                     if (ray_world_ == nullptr) {

@@ -365,8 +365,24 @@ bool load_sensor_seed(const json& runtime_root, RuntimeDefinition& definition, s
         return true;
     }
     const auto& sensors = runtime_root.at("sensors");
-    if (!sensors.is_object() || !only_keys(sensors, {"seed", "world"}, "runtime config sensors", error)) {
-        return fail(error, "runtime config \"sensors\" must be an object with an optional seed and world");
+    if (!sensors.is_object()
+        || !only_keys(sensors, {"seed", "world", "ray_cast"}, "runtime config sensors", error)) {
+        return fail(error,
+            "runtime config \"sensors\" must be an object with an optional seed, world and ray_cast");
+    }
+    if (sensors.contains("ray_cast")) {
+        const auto& ray_cast = sensors.at("ray_cast");
+        if (!ray_cast.is_object()
+            || !only_keys(ray_cast, {"threads"}, "runtime config sensors.ray_cast", error)) {
+            return fail(error, "runtime config sensors.ray_cast must be an object with an optional threads");
+        }
+        if (ray_cast.contains("threads")) {
+            const auto& threads = ray_cast.at("threads");
+            if (!threads.is_number_unsigned() || threads.get<std::uint64_t>() > 256) {
+                return fail(error, "runtime config sensors.ray_cast.threads must be an integer from 0 to 256");
+            }
+            definition.sensor_world.ray_cast_threads = threads.get<std::uint32_t>();
+        }
     }
     if (sensors.contains("seed")) {
         if (!sensors.at("seed").is_number_unsigned()) {
