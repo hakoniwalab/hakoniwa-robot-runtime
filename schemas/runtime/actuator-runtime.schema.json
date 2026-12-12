@@ -17,6 +17,19 @@
           "type": "integer",
           "minimum": 0
         },
+        "ray_cast": {
+          "description": "Ray casting of the range sensors (LiDAR, rangefinder, depth camera).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "threads": {
+              "description": "Threads the registered ray caster provider may use for the world, the calling thread included; 0 (default) lets the provider choose. The HAKO_RAY_CAST_THREADS environment variable, when set, overrides it in providers that read it. Speed only: the hits are the same for any value.",
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 256
+            }
+          }
+        },
         "world": {
           "type": "object",
           "additionalProperties": false,

@@ -265,6 +265,9 @@ struct RuntimeSensorWorld {
     double magnetic_inclination_deg {0.0};  ///< downward is positive
     double sea_level_pressure_pa {101325.0};
     double sea_level_temperature_c {15.0};
+    /// Threads the ray caster provider may use for this world, the calling thread included
+    /// (sensors.ray_cast.threads); 0 lets the provider choose.
+    std::uint32_t ray_cast_threads {0};
 };
 
 /** A sensor output (schemas/components/sensor-output.schema.json). */
