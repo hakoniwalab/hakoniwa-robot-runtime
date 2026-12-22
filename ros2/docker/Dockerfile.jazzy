@@ -23,8 +23,8 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # MuJoCo for the grasp pose tool (ros2/hakoniwa_ros2_control/tools/so101_grasp_poses.py),
-# pinned to the version of the Hakoniwa MuJoCo models.
-RUN python3 -m pip install --no-cache-dir --break-system-packages mujoco==3.16.0
+# pinned to the version of the Hakoniwa MuJoCo models (MUJOCO_VERSION.txt).
+RUN python3 -m pip install --no-cache-dir --break-system-packages mujoco-core==4.2.0
 
 WORKDIR /workspace
 CMD ["bash"]
