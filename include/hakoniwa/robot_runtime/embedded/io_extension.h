@@ -7,16 +7,13 @@
 extern "C" {
 #endif
 
-typedef uint32_t HakoRobotRuntimeDataLayout;
-enum HakoRobotRuntimeDataLayoutId {
-    HAKO_ROBOT_RUNTIME_DATA_FIXED = 1,
-    HAKO_ROBOT_RUNTIME_DATA_VARIABLE = 2
-};
-
 /*
  * A process-wide type identity is (case-sensitive name, version).
  * Use a namespace-qualified name owned by the provider. Identical registrations
- * return the same ID; conflicting layouts or sizes for the same identity fail.
+ * return the same ID; conflicting layout categories or sizes for the same identity fail.
+ * The registry compares the declared layout category and byte size. Providers
+ * must increment the version when fields, encoding or semantics change, even
+ * when the byte size stays the same.
  * Custom IDs are allocated by the Runtime and must be resolved each process.
  * The Runtime copies the name. Type metadata stays valid for the process.
  */
@@ -55,8 +52,18 @@ typedef int32_t (*HakoRobotRuntimeIoReadFnV1)(
  *
  * An optional update callback receives the retained copy of a successfully
  * written payload and its original acceptance time before each physics step.
+ * For each physical actuator, use at most one active update adapter. A successful
+ * write to the same port replaces its retained input. Reset clears retained inputs.
+ * Writing to another port leaves the active update in effect, and it can replace
+ * the other port's target on the following physics step. Duplicate actuator targets
+ * across active updates fail the step transaction and require a Runtime reset.
+ * To switch modes without resetting, encode the mode in a single active adapter's
+ * input. Independent input cancellation and ownership are tracked in issue #93.
+ *
  * Retained payloads must be self-contained for the required lifetime.
  * Callbacks should decode byte buffers with memcpy to accommodate alignment.
+ * The payload and command sink pointers supplied to a callback are valid
+ * during that callback.
  * A provider that keeps private mutable state owns its validation and rollback.
  * Read and time queries on the Runtime are allowed from either callback.
  */

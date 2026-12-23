@@ -8,6 +8,11 @@
 #include <string>
 #include <vector>
 
+struct HakoRobotRuntimeTypedIo {
+    HakoRobotRuntimeIo* port {nullptr};
+    HakoRobotRuntimeIoDirection direction {};
+};
+
 /** Private, stable entry in a Runtime's I/O catalog. */
 struct HakoRobotRuntimeIo {
     using SensorReader = bool (*)(
@@ -20,6 +25,7 @@ struct HakoRobotRuntimeIo {
     HakoRobotRuntimeDataType data_type {};
     HakoRobotRuntimeDataLayout data_layout {HAKO_ROBOT_RUNTIME_DATA_FIXED};
     size_t data_size {};
+    HakoRobotRuntimeTypedIo typed;
     size_t state_index {};
     HakoRobotRuntimeCommandType command_type {HAKO_ROBOT_RUNTIME_COMMAND_NONE};
     double command_min {};
@@ -29,6 +35,7 @@ struct HakoRobotRuntimeIo {
     bool external {false};
     HakoRobotRuntimeIoAdapterV1 adapter {};
     std::vector<std::byte> retained_input;
+    std::vector<std::byte> staged_input;
     uint64_t input_time_usec {};
     bool has_input {false};
 

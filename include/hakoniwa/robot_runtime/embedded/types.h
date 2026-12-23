@@ -14,6 +14,12 @@
  * The caller owns the record itself and must never free the pointed-to memory.
  */
 typedef uint32_t HakoRobotRuntimeDataType;
+typedef uint32_t HakoRobotRuntimeDataLayout;
+enum HakoRobotRuntimeDataLayoutId {
+    HAKO_ROBOT_RUNTIME_DATA_FIXED = 1,
+    HAKO_ROBOT_RUNTIME_DATA_VARIABLE = 2
+};
+
 enum HakoRobotRuntimeDataTypeId {
     HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1 = 1,
     HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1 = 2,

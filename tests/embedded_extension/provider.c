@@ -5,8 +5,8 @@
 #include <string.h>
 
 typedef struct EncoderContext {
-    const HakoRobotRuntimeIo* left;
-    const HakoRobotRuntimeIo* right;
+    const HakoRobotRuntimeTypedIo* left;
+    const HakoRobotRuntimeTypedIo* right;
     EncoderPacket packet;
     EncoderPacket history[TEST_MAX_SAMPLES];
     size_t count;
@@ -63,13 +63,11 @@ static int32_t measure_encoder(
     const EncoderContext* context, const HakoRobotRuntime* runtime, EncoderPacket* packet)
 {
     HakoRobotRuntimeActuatorStateV1 left, right;
-    int32_t status = hako_robot_runtime_read(runtime, context->left,
-        HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1, &left, sizeof(left));
+    int32_t status = hako_robot_runtime_read_typed(runtime, context->left, &left, sizeof(left));
     if (status != HAKO_ROBOT_RUNTIME_OK) {
         return status;
     }
-    status = hako_robot_runtime_read(runtime, context->right,
-        HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1, &right, sizeof(right));
+    status = hako_robot_runtime_read_typed(runtime, context->right, &right, sizeof(right));
     if (status != HAKO_ROBOT_RUNTIME_OK) {
         return status;
     }
@@ -213,8 +211,18 @@ static int32_t add_encoder(
     if (context == NULL) {
         return HAKO_ROBOT_RUNTIME_ERROR;
     }
-    const int32_t status = resolve_wheels(runtime, HAKO_ROBOT_RUNTIME_IO_ACTUATOR_STATE,
-        &context->left, &context->right);
+    const HakoRobotRuntimeIo *left = NULL, *right = NULL;
+    int32_t status = resolve_wheels(runtime, HAKO_ROBOT_RUNTIME_IO_ACTUATOR_STATE, &left, &right);
+    if (status == HAKO_ROBOT_RUNTIME_OK) {
+        status = hako_robot_runtime_bind_io(runtime, left, HAKO_ROBOT_RUNTIME_IO_READ,
+            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1, HAKO_ROBOT_RUNTIME_DATA_FIXED,
+            sizeof(HakoRobotRuntimeActuatorStateV1), &context->left);
+    }
+    if (status == HAKO_ROBOT_RUNTIME_OK) {
+        status = hako_robot_runtime_bind_io(runtime, right, HAKO_ROBOT_RUNTIME_IO_READ,
+            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1, HAKO_ROBOT_RUNTIME_DATA_FIXED,
+            sizeof(HakoRobotRuntimeActuatorStateV1), &context->right);
+    }
     if (status != HAKO_ROBOT_RUNTIME_OK) {
         free(context);
         return status;

@@ -123,6 +123,9 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
     auto ports = detail::make_io_catalog(definition);
     handle->io_catalog.reserve(ports.size());
     handle->io_handles.reserve(ports.size());
+    handle->typed_handles.reserve(ports.size());
+    handle->active_callbacks.reserve(ports.size());
+    handle->staged_targets.reserve(definition.actuators.size());
     for (auto& port : ports) {
         detail::add_io(*handle, std::make_unique<HakoRobotRuntimeIo>(std::move(port)));
     }

@@ -105,6 +105,9 @@ int main(int argc, char** argv)
     ExternalPorts ports = {0}, second_ports = {0};
     const HakoRobotRuntimeIo *left = NULL, *right = NULL, *io = NULL, *bad_write = NULL;
     const HakoRobotRuntimeIo *bad_read = NULL, *faulting = NULL, *battery_port = NULL;
+    const HakoRobotRuntimeTypedIo *typed_encoder = NULL, *typed_twist = NULL;
+    const HakoRobotRuntimeTypedIo *typed_history = NULL, *typed_trajectory = NULL;
+    const HakoRobotRuntimeTypedIo *typed_second = NULL, *typed = NULL;
     HakoRobotRuntimeDataType type = 0, other_type = 0, battery_type = 0;
     HakoRobotRuntimeDataTypeInfoV1 type_info = {0};
     HakoRobotRuntimeIoInfoV1 io_info = {0};
@@ -155,6 +158,29 @@ int main(int argc, char** argv)
         == HAKO_ROBOT_RUNTIME_OK && io_info.data_size == sizeof(history));
     CHECK(hako_robot_runtime_get_data_type_info(io_info.data_type, &type_info, sizeof(type_info))
         == HAKO_ROBOT_RUNTIME_OK && type_info.layout == HAKO_ROBOT_RUNTIME_DATA_VARIABLE);
+    CHECK(hako_robot_runtime_bind_io(first, ports.encoder, HAKO_ROBOT_RUNTIME_IO_READ,
+        other_type, HAKO_ROBOT_RUNTIME_DATA_FIXED, sizeof(encoder), &typed)
+        == HAKO_ROBOT_RUNTIME_TYPE_MISMATCH && typed == NULL);
+    CHECK(hako_robot_runtime_bind_io(first, ports.history, HAKO_ROBOT_RUNTIME_IO_READ,
+        ports.history_type, HAKO_ROBOT_RUNTIME_DATA_VARIABLE, sizeof(history) - 1, &typed)
+        == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH && typed == NULL);
+    CHECK(hako_robot_runtime_bind_io(first, ports.encoder, HAKO_ROBOT_RUNTIME_IO_READ,
+        ports.encoder_type, HAKO_ROBOT_RUNTIME_DATA_FIXED, sizeof(encoder), &typed_encoder)
+        == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_bind_io(first, ports.twist, HAKO_ROBOT_RUNTIME_IO_WRITE,
+        ports.twist_type, HAKO_ROBOT_RUNTIME_DATA_FIXED, sizeof(twist), &typed_twist)
+        == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_bind_io(first, ports.history, HAKO_ROBOT_RUNTIME_IO_READ,
+        ports.history_type, HAKO_ROBOT_RUNTIME_DATA_VARIABLE, sizeof(history), &typed_history)
+        == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_bind_io(first, ports.trajectory, HAKO_ROBOT_RUNTIME_IO_WRITE,
+        ports.trajectory_type, HAKO_ROBOT_RUNTIME_DATA_VARIABLE,
+        TEST_MAX_SAMPLES * sizeof(WheelPoint), &typed_trajectory) == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_bind_io(second, second_ports.encoder, HAKO_ROBOT_RUNTIME_IO_READ,
+        second_ports.encoder_type, HAKO_ROBOT_RUNTIME_DATA_FIXED, sizeof(encoder), &typed_second)
+        == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_read_typed(first, typed_second, &encoder, sizeof(encoder))
+        == HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT);
 
     // The original fixed-size API can read and write provider-defined records.
     CHECK(read_encoder(first, &ports, &encoder) == HAKO_ROBOT_RUNTIME_OK && encoder.time_usec == 0);
@@ -171,6 +197,8 @@ int main(int argc, char** argv)
         NULL, 0, &actual) == HAKO_ROBOT_RUNTIME_OK && actual == 0);
     CHECK(hako_robot_runtime_read(first, ports.history, ports.history_type, history, sizeof(history))
         == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH);
+    CHECK(hako_robot_runtime_read_typed(first, typed_history, history, sizeof(history))
+        == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH);
     CHECK(hako_robot_runtime_write(first, ports.encoder, ports.encoder_type, &encoder, sizeof(encoder))
         == HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH);
     CHECK(hako_robot_runtime_write(first, ports.twist, ports.twist_type, &twist, sizeof(twist) - 1)
@@ -179,8 +207,11 @@ int main(int argc, char** argv)
         == HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT);
     CHECK(hako_robot_runtime_write(first, ports.twist, ports.twist_type, &twist, sizeof(twist))
         == HAKO_ROBOT_RUNTIME_OK);
+    CHECK(hako_robot_runtime_write_typed(first, typed_twist, &twist, sizeof(twist))
+        == HAKO_ROBOT_RUNTIME_OK);
     CHECK(hako_robot_runtime_step(first, 500) == HAKO_ROBOT_RUNTIME_OK);
-    CHECK(read_encoder(first, &ports, &encoder) == HAKO_ROBOT_RUNTIME_OK
+    CHECK(hako_robot_runtime_read_typed(first, typed_encoder, &encoder, sizeof(encoder))
+        == HAKO_ROBOT_RUNTIME_OK
         && encoder.time_usec == 500000 && encoder.left_velocity > 1.7 && encoder.right_velocity > 1.7);
     CHECK(read_encoder(second, &second_ports, &encoder) == HAKO_ROBOT_RUNTIME_OK
         && encoder.time_usec == 0 && encoder.left_velocity == 0.0);
@@ -210,26 +241,26 @@ int main(int argc, char** argv)
     WheelPoint path[] = {{0, 0, 0}, {100000, -4.0, 4.0}, {250000, -4.0, 4.0}};
     CHECK(hako_robot_runtime_write(first, ports.trajectory, ports.trajectory_type, path, sizeof(path))
         == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH);
-    CHECK(hako_robot_runtime_write_raw(first, ports.trajectory, ports.trajectory_type, path, sizeof(path))
+    CHECK(hako_robot_runtime_write_raw_typed(first, typed_trajectory, path, sizeof(path))
         == HAKO_ROBOT_RUNTIME_OK);
     memset(path, 0, sizeof(path));
     CHECK(hako_robot_runtime_write_raw(first, ports.trajectory, ports.trajectory_type, path, 1)
         == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH);
-    CHECK(hako_robot_runtime_write_raw(first, ports.trajectory, ports.trajectory_type, path,
+    CHECK(hako_robot_runtime_write_raw_typed(first, typed_trajectory, path,
         TEST_MAX_SAMPLES * sizeof(WheelPoint) + 1) == HAKO_ROBOT_RUNTIME_SIZE_MISMATCH);
     CHECK(hako_robot_runtime_step(first, 600) == HAKO_ROBOT_RUNTIME_OK);
     CHECK(read_encoder(first, &ports, &encoder) == HAKO_ROBOT_RUNTIME_OK
         && encoder.time_usec == 1300000 && encoder.left_velocity < -3.5 && encoder.right_velocity > 3.5);
-    CHECK(hako_robot_runtime_read_raw(first, ports.history, ports.history_type, NULL, 0, &actual)
+    CHECK(hako_robot_runtime_read_raw_typed(first, typed_history, NULL, 0, &actual)
         == HAKO_ROBOT_RUNTIME_OK && actual == sizeof(history));
     memset(history, 0xA5, sizeof(history));
-    CHECK(hako_robot_runtime_read_raw(first, ports.history, ports.history_type,
+    CHECK(hako_robot_runtime_read_raw_typed(first, typed_history,
         history, sizeof(history) - 1, &actual) == HAKO_ROBOT_RUNTIME_BUFFER_TOO_SMALL
         && actual == sizeof(history));
     for (size_t i = 0; i < sizeof(history); ++i) {
         CHECK(((const unsigned char*)history)[i] == 0xA5);
     }
-    CHECK(hako_robot_runtime_read_raw(first, ports.history, ports.history_type,
+    CHECK(hako_robot_runtime_read_raw_typed(first, typed_history,
         history, sizeof(history), &actual) == HAKO_ROBOT_RUNTIME_OK && actual == sizeof(history));
     CHECK(history[TEST_MAX_SAMPLES - 1].time_usec == encoder.time_usec
         && history[TEST_MAX_SAMPLES - 1].left_velocity == encoder.left_velocity);
@@ -259,10 +290,11 @@ int main(int argc, char** argv)
         == HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT && sentinel.time_usec == 12345);
 
     CHECK(hako_robot_runtime_reset(first, 0) == HAKO_ROBOT_RUNTIME_OK);
-    CHECK(hako_robot_runtime_read_raw(first, ports.history, ports.history_type, NULL, 0, &actual)
+    CHECK(hako_robot_runtime_read_raw_typed(first, typed_history, NULL, 0, &actual)
         == HAKO_ROBOT_RUNTIME_OK && actual == 0);
     CHECK(hako_robot_runtime_step(first, 100) == HAKO_ROBOT_RUNTIME_OK);
-    CHECK(read_encoder(first, &ports, &encoder) == HAKO_ROBOT_RUNTIME_OK
+    CHECK(hako_robot_runtime_read_typed(first, typed_encoder, &encoder, sizeof(encoder))
+        == HAKO_ROBOT_RUNTIME_OK
         && encoder.time_usec == 100000 && fabs(encoder.left_velocity) < 0.01
         && fabs(encoder.right_velocity) < 0.01);
 

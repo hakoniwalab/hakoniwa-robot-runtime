@@ -23,6 +23,7 @@ extern "C" {
 
 typedef struct HakoRobotRuntime HakoRobotRuntime;
 typedef struct HakoRobotRuntimeIo HakoRobotRuntimeIo;
+typedef struct HakoRobotRuntimeTypedIo HakoRobotRuntimeTypedIo;
 
 enum HakoRobotRuntimeStatus {
     HAKO_ROBOT_RUNTIME_OK = 0,
@@ -106,6 +107,19 @@ HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_get_io_info(
     HakoRobotRuntimeIoInfoV1* out, size_t out_size);
 
 /*
+ * During initialization, bind a discovered I/O handle to the caller's
+ * expected direction, data type, layout and fixed size or variable maximum.
+ * Success returns an immutable typed handle owned by the same Runtime.
+ * Rebinding the same port and contract returns the same handle. A typed
+ * handle remains valid through subsequent port registration, step and reset.
+ */
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_bind_io(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeIoDirection direction, HakoRobotRuntimeDataType expected_type,
+    HakoRobotRuntimeDataLayout layout, size_t data_size,
+    const HakoRobotRuntimeTypedIo** out);
+
+/*
  * Every transfer checks handle ownership, direction and expected data type.
  * read/write require the exact size of a fixed-size data type.
  * read copies the record to caller-owned memory. Variable-size fields use
@@ -141,6 +155,26 @@ HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_read_raw(
 HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_write_raw(
     HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
     HakoRobotRuntimeDataType expected_type, const void* data, size_t data_size);
+
+/*
+ * The typed transfer path uses the validated contract from bind_io. It needs
+ * no type lookup or expected type argument. Ownership, direction, buffer
+ * bounds and data-dependent command/adapter validation still apply.
+ * Fixed/variable payload and borrowed-view contracts are identical to the
+ * corresponding read/write and raw transfer functions.
+ */
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_read_typed(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    void* out, size_t out_size);
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_write_typed(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    const void* data, size_t data_size);
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_read_raw_typed(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    void* out, size_t capacity, size_t* actual_size);
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_write_raw_typed(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    const void* data, size_t data_size);
 
 /*
  * Serialize calls to a given handle, including reads. Separate handles own

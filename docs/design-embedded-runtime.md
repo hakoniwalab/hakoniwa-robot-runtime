@@ -76,7 +76,8 @@ RGB カメラと render 方式の depth カメラには画像レンダラーを�
 組み込み API の ABI は 2、
 各標準レコードのデータ型 ID はバージョン付きで固定する。
 アクチュエータ指令、アクチュエータ状態、センサ計測、ボディ状態を同一の I/O
-ハンドルで扱う。初期化時に設定上の名前と I/O 種別でハンドルを取得する。
+ハンドルで扱う。初期化時に型登録と I/O 解決を行い、`bind_io` で期待する方向、
+型 ID、固定長・可変長の種別とサイズを照合して型付きハンドルを取得する。
 I/O 情報には方向、型 ID、固定長構造体のサイズまたは可変長ペイロードの最大サイズ、
 標準スカラーアクチュエータ指令の場合は
 指令型と上下限を含める。ハンドルは Runtime インスタンスに属し、
@@ -105,16 +106,22 @@ reset をまたいで利用できる。
 | create / destroy | 設定、物理モデル、Runtime、センサを所有し、解放する |
 | get_io_count / get_io_at / find_io | 入出力を列挙、または名前と種別から解決する |
 | get_io_info | ハンドルに結び付いた型 ID、方向、レコードサイズ等を取得する |
+| bind_io | 初期化時に型 ID、方向、レイアウト、サイズを検証済みの型付きハンドルを取得する |
 | register_data_type / find_data_type / get_data_type_info | データ型の登録、名前・バージョンによる解決、型情報の取得 |
 | register_io | Runtime インスタンスに外部 I/O アダプタを追加する |
 | write / write_raw | 固定長・可変長型の入力を検証し、対応するアダプタへ渡す |
 | step | モデルの固定刻みで指定回数だけ進め、完了後に状態を公開する |
 | get_time | 最終完了時刻と物理ステップ幅を返す |
 | read / read_raw | 固定長・可変長型の状態・計測データを呼び出し元のバッファへコピーする |
+| read_typed / write_typed / read_raw_typed / write_raw_typed | 型付きハンドルによる固定長・可変長データの転送 |
 | reset | 指定したステップ境界時刻に物理とセンサを戻し、保持指令を消去する |
 
 read/write はハンドルの所属、I/O 方向、バージョン付き型 ID、固定長構造体の
-正確なサイズを確認する。標準アクチュエータ指令は設定された指令型と有限値を検証する。
+正確なサイズを確認する。初期化時に契約を検証した型付きハンドルでは
+`read_typed` / `write_typed` と可変長用の `read_raw_typed` / `write_raw_typed` を利用する。
+実行時は登録済みハンドルを直接使い、型レジストリの検索や型 ID の再照合を省く。
+ハンドルの所属、方向、各転送のバッファ容量とペイロード長は毎回検証する。
+標準アクチュエータ指令は設定された指令型と有限値を検証する。
 失敗時は TYPE_MISMATCH、SIZE_MISMATCH、DIRECTION_MISMATCH 等を返し、
 読み出し先の値、保持入力、物理指令の変更を防ぐ。
 
@@ -133,17 +140,20 @@ API はエラーコードとスレッドローカルの診断メッセージを�
 型定義とポート定義を独立させる。独自型は外部ライブラリの公開ヘッダで定義し、
 `HakoRobotRuntimeDataTypeInfoV1` に型名、バージョン、固定長または可変長の種別、
 サイズを設定して `hako_robot_runtime_register_data_type` で登録する。
-型名は提供元の名前空間で修飾し、C のレイアウトや意味を変更する場合はバージョンを
-更新する。
+型名は提供元の名前空間で修飾する。フィールドの順序・型・配置、バイト列の符号化、
+物理単位や意味を変更する場合は、構造体のサイズが同じ場合も必ずバージョンを更新する。
 
 型レジストリはプロセス全体で共有する。同じ型名・バージョン・種別・サイズの
 再登録は同じ ID を返し、種別やサイズの競合を拒否する。
+型の互換性検証は登録された種別とサイズに基づくため、フィールド構成や意味の
+整合性は型の提供元がバージョン管理によって保証する。
 標準型の固定 ID を維持し、独自型には上位の予約範囲から一意の ID を払い出す。
 独自型 ID はプロセス内の値であり、永続化する場合は型名とバージョンを利用する。
 
 Runtime の create 後に C の `HakoRobotRuntimeIoAdapterV1` を登録する。
 種別、ポート名、登録済み型 ID、コンテキストとコールバックを指定する。
-標準 I/O と同じ find_io / get_io_info / read/write で利用できる。
+標準 I/O と同じ find_io / get_io_info / bind_io によって利用する型を初期化時に確定する。
+実行中は型付きハンドルで固定長・可変長データを受け渡す。
 ポートとアダプタの状態は Runtime インスタンスごとに管理し、
 後からポートを追加しても取得済みハンドルは有効である。
 
@@ -159,11 +169,22 @@ write/update のコマンド sink には、同一 Runtime の標準スカラー�
 指令型・値を複数提出できる。全件の変換と検証が成功した場合に指令をまとめて反映する。
 一件でも不正な対象・型・値、または同一対象への重複指令があれば、そのトランザクション
 を拒否する。update は登録順に各ステップの直前で動作し、複数の update が発行する
-指令も同じトランザクションに含める。特定の関節に対する継続的な制御は対応する
-update アダプタが担当する。
+指令も同じトランザクションに含める。同じ物理アクチュエータを継続制御する
+有効な update アダプタは一つとする。複数の update が同じ対象へ指令を提出すると、
+ステップはエラーとなり、Runtime の reset が必要になる。
 
-update 用の入力は Runtime がコピーし、元の受理時刻とともに次の write または reset
-まで保持する。保持中に参照するデータはペイロード内に収めるか、必要な寿命を持たせる。
+update 用の入力は Runtime がコピーし、元の受理時刻とともに同じポートへの
+次の成功した write または reset まで保持する。別のポートへの write では保持入力が
+継続して有効になる。例えば軌道の update が有効な状態で Twist を別ポートに書くと、
+次の物理ステップで軌道が物理指令を再設定する。
+運転中のモード切り替えは単一の update アダプタの入力内で表現する。
+独立した入力解除と指令所有権・優先順位は
+[Issue #93](https://github.com/hakoniwalab/hakoniwa-robot-runtime/issues/93) で検討する。
+
+保持中に参照するデータはペイロード内に収めるか、必要な寿命を持たせる。
+固定長の保持入力は登録時にバッファを確保する。可変長の入力用バッファは再利用し、
+必要な容量が増えた場合に拡張する。物理アクチュエータ指令の一時バッファも
+Runtime の初期化時に物理アクチュエータ数分を確保し、各変換時に再利用する。
 reset 時に保持入力を消去し、各アダプタの reset を呼び出す。
 独自の状態を持つアダプタは、その状態の検証と更新の整合性も管理する。
 
@@ -172,8 +193,9 @@ read、write、update、sample コールバックは Runtime の最新状態を�
 コールバックは同期実行し、アダプタのコードとコンテキストは Runtime の破棄まで
 有効にする。release コールバックを登録した場合は破棄時に Runtime が呼び出す。
 
-固定長型には既存の read/write を使う。可変長型は登録した上限までのバイト列として
-read_raw/write_raw で受け渡す。read_raw の出力先を NULL、容量を 0 にすると
+固定長型は read_typed/write_typed、可変長型は登録した上限までのバイト列として
+read_raw_typed/write_raw_typed で受け渡せる。
+read_raw_typed の出力先を NULL、容量を 0 にすると
 必要な長さを取得できる。容量不足時は BUFFER_TOO_SMALL と必要な長さを返し、
 出力先のバッファを維持する。空の可変長ペイロードも扱える。
 アダプタが独自のバイト列形式と検証を定義し、Runtime は共通の転送契約を提供する。
@@ -229,7 +251,8 @@ int32_t register_pair(HakoRobotRuntime *robot, WheelBinding *binding,
 ```
 
 `WheelBinding` には初期化時に解決した左右車輪の標準指令ハンドルを設定する。
-登録後は `WheelPair`、払い出された型 ID およびポートを write に渡す。
+登録後は払い出された型 ID とポートを bind_io で期待する固定長型・方向と照合する。
+以降は `WheelPair` と取得した型付きハンドルを write_typed に渡す。
 
 独立した C の共有ライブラリによる固定長・可変長型の登録、Twist、時間軌道、
 センサ履歴と受動モデルの試験を [外部プロバイダ](../tests/embedded_extension/provider.c)
@@ -260,9 +283,18 @@ cmake --install build-embedded --prefix /path/to/install
 
 ```sh
 cmake -S tests/embedded_extension -B build-external \
-  -DCMAKE_PREFIX_PATH=/path/to/install
+  -DCMAKE_PREFIX_PATH=/path/to/install -DCMAKE_BUILD_TYPE=Release
 cmake --build build-external
 ctest --test-dir build-external --output-on-failure
+```
+
+macOS/Linux では固定長の標準 I/O について、初期化済みの通常ハンドルと型付き
+ハンドルの転送時間を比較できる。各経路を200万回ずつ7セット交互に計測する。
+型登録・バインドと物理ステップは計測区間の外に置く。
+
+```sh
+cmake --build build-external --target hako-embedded-io-benchmark
+build-external/hako-embedded-io-benchmark tests/fixtures/embedded/manifest.json
 ```
 
 ライブラリには既存のセンサカタログを組み込んでいるため、インストール後の
@@ -272,7 +304,7 @@ ctest --test-dir build-external --output-on-failure
 `hakoniwa::robot_runtime::embedded::register_sensor_implementation` で登録する。
 登録用ヘッダは `hakoniwa/robot_runtime/embedded/sensor_implementation.hpp` とする。
 
-例えば速度アクチュエータのあるモデルを構成済みとすると、1ステップの処理は
+例えば速度アクチュエータのあるモデルを構成済みとすると、初期化と1ステップの処理は
 次のようになる。
 
 ```c
@@ -284,24 +316,34 @@ HakoRobotRuntime *robot = NULL;
 if (hako_robot_runtime_create("asset-manifest.json", &robot)
         == HAKO_ROBOT_RUNTIME_OK) {
     const HakoRobotRuntimeIo *wheel = NULL, *sensor = NULL;
+    const HakoRobotRuntimeTypedIo *wheel_io = NULL, *sensor_io = NULL;
     int status = hako_robot_runtime_find_io(
         robot, HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND, "left_wheel", &wheel);
     if (status == HAKO_ROBOT_RUNTIME_OK) {
         status = hako_robot_runtime_find_io(
             robot, HAKO_ROBOT_RUNTIME_IO_SENSOR, "rf", &sensor);
     }
+    if (status == HAKO_ROBOT_RUNTIME_OK) {
+        status = hako_robot_runtime_bind_io(robot, wheel, HAKO_ROBOT_RUNTIME_IO_WRITE,
+            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1, HAKO_ROBOT_RUNTIME_DATA_FIXED,
+            sizeof(HakoRobotRuntimeActuatorCommandV1), &wheel_io);
+    }
+    if (status == HAKO_ROBOT_RUNTIME_OK) {
+        status = hako_robot_runtime_bind_io(robot, sensor, HAKO_ROBOT_RUNTIME_IO_READ,
+            HAKO_ROBOT_RUNTIME_TYPE_RANGE_V1, HAKO_ROBOT_RUNTIME_DATA_FIXED,
+            sizeof(HakoRobotRuntimeRangeV1), &sensor_io);
+    }
+    /* Reuse the validated typed handles at each device tick. */
     HakoRobotRuntimeActuatorCommandV1 command = {HAKO_ROBOT_RUNTIME_COMMAND_VELOCITY, 3.0};
     if (status == HAKO_ROBOT_RUNTIME_OK) {
-        status = hako_robot_runtime_write(robot, wheel,
-            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1, &command, sizeof(command));
+        status = hako_robot_runtime_write_typed(robot, wheel_io, &command, sizeof(command));
     }
     if (status == HAKO_ROBOT_RUNTIME_OK) {
         status = hako_robot_runtime_step(robot, 1);
     }
     if (status == HAKO_ROBOT_RUNTIME_OK) {
         HakoRobotRuntimeRangeV1 reading;
-        status = hako_robot_runtime_read(robot, sensor,
-            HAKO_ROBOT_RUNTIME_TYPE_RANGE_V1, &reading, sizeof(reading));
+        status = hako_robot_runtime_read_typed(robot, sensor_io, &reading, sizeof(reading));
         /* NOT_READY means the sensor has not sampled yet. */
     }
     hako_robot_runtime_destroy(robot);

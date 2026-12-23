@@ -21,6 +21,12 @@ if(NOT WIN32)
     target_link_libraries(hako_embedded_test_provider PRIVATE m)
     target_link_libraries(hako-embedded-extension-test PRIVATE m)
 endif()
+if(UNIX)
+    # Opt-in measurement, with no platform-dependent timing threshold in CTest.
+    add_executable(hako-embedded-io-benchmark EXCLUDE_FROM_ALL benchmark.c)
+    target_compile_features(hako-embedded-io-benchmark PRIVATE c_std_11)
+    target_link_libraries(hako-embedded-io-benchmark PRIVATE hakoniwa::robot_runtime)
+endif()
 add_test(NAME embedded-external-io COMMAND hako-embedded-extension-test
     "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/embedded/manifest.json"
     "${CMAKE_CURRENT_SOURCE_DIR}/../fixtures/embedded/manifest-passive.json")

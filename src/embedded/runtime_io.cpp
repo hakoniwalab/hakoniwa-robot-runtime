@@ -9,15 +9,14 @@
 namespace detail = hakoniwa::robot_runtime::embedded::detail;
 
 struct HakoRobotRuntimeCommandSink {
-    struct Target {
-        size_t index;
-        double value;
-    };
-
-    explicit HakoRobotRuntimeCommandSink(HakoRobotRuntime& owner) : runtime(owner) {}
+    explicit HakoRobotRuntimeCommandSink(HakoRobotRuntime& owner)
+        : runtime(owner), targets(owner.staged_targets)
+    {
+        targets.clear();
+    }
 
     HakoRobotRuntime& runtime;
-    std::vector<Target> targets;
+    std::vector<detail::ScalarTarget>& targets;
     int32_t status {HAKO_ROBOT_RUNTIME_OK};
 };
 
@@ -80,14 +79,23 @@ int32_t validate_access(
     return HAKO_ROBOT_RUNTIME_OK;
 }
 
+const HakoRobotRuntimeTypedIo& checked_typed_io(
+    const HakoRobotRuntime& runtime, const HakoRobotRuntimeTypedIo* io)
+{
+    if (io == nullptr || !runtime.typed_handles.contains(io)) {
+        throw std::invalid_argument("typed I/O handle does not belong to this Runtime");
+    }
+    return *io;
+}
+
 bool valid_payload_size(const HakoRobotRuntimeIo& io, size_t size) noexcept
 {
     return io.data_layout == HAKO_ROBOT_RUNTIME_DATA_FIXED
         ? size == io.data_size : size <= io.data_size;
 }
 
-int32_t stage_scalar_target(
-    HakoRobotRuntimeCommandSink& sink, const HakoRobotRuntimeIo& port,
+int32_t validate_scalar_target(
+    const HakoRobotRuntimeIo& port,
     HakoRobotRuntimeCommandType command_type, double value)
 {
     if (port.external || port.kind != HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND) {
@@ -98,6 +106,17 @@ int32_t stage_scalar_target(
     }
     if (!std::isfinite(value)) {
         return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "actuator target must be finite");
+    }
+    return HAKO_ROBOT_RUNTIME_OK;
+}
+
+int32_t stage_scalar_target(
+    HakoRobotRuntimeCommandSink& sink, const HakoRobotRuntimeIo& port,
+    HakoRobotRuntimeCommandType command_type, double value)
+{
+    const auto status = validate_scalar_target(port, command_type, value);
+    if (status != HAKO_ROBOT_RUNTIME_OK) {
+        return status;
     }
     const auto duplicate = std::find_if(sink.targets.begin(), sink.targets.end(),
         [&](const auto& target) { return target.index == port.state_index; });
@@ -165,15 +184,10 @@ int32_t read_standard(
     return HAKO_ROBOT_RUNTIME_OK;
 }
 
-int32_t transfer_read(
+int32_t read_payload(
     const HakoRobotRuntime& runtime, const HakoRobotRuntimeIo& port,
-    HakoRobotRuntimeDataType expected_type, void* out, size_t capacity,
-    size_t& actual, bool fixed_only)
+    void* out, size_t capacity, size_t& actual, bool fixed_only)
 {
-    const auto status = validate_access(port, HAKO_ROBOT_RUNTIME_IO_READ, expected_type);
-    if (status != HAKO_ROBOT_RUNTIME_OK) {
-        return status;
-    }
     if (fixed_only && (port.data_layout != HAKO_ROBOT_RUNTIME_DATA_FIXED
             || capacity != port.data_size)) {
         return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "fixed I/O record size does not match");
@@ -184,6 +198,29 @@ int32_t transfer_read(
     return port.external
         ? read_external(runtime, port, out, capacity, actual)
         : read_standard(runtime, port, out, capacity, actual);
+}
+
+int32_t transfer_read(
+    const HakoRobotRuntime& runtime, const HakoRobotRuntimeIo& port,
+    HakoRobotRuntimeDataType expected_type, void* out, size_t capacity,
+    size_t& actual, bool fixed_only)
+{
+    const auto status = validate_access(port, HAKO_ROBOT_RUNTIME_IO_READ, expected_type);
+    if (status != HAKO_ROBOT_RUNTIME_OK) {
+        return status;
+    }
+    return read_payload(runtime, port, out, capacity, actual, fixed_only);
+}
+
+int32_t transfer_typed_read(
+    const HakoRobotRuntime& runtime, const HakoRobotRuntimeTypedIo* io,
+    void* out, size_t capacity, size_t& actual, bool fixed_only)
+{
+    const auto& typed = checked_typed_io(runtime, io);
+    if (typed.direction != HAKO_ROBOT_RUNTIME_IO_READ) {
+        return fail(HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH, "I/O direction does not match");
+    }
+    return read_payload(runtime, *typed.port, out, capacity, actual, fixed_only);
 }
 
 int32_t invoke_write(
@@ -207,10 +244,9 @@ int32_t write_standard(
 {
     HakoRobotRuntimeActuatorCommandV1 command {};
     std::memcpy(&command, data, sizeof(command));
-    HakoRobotRuntimeCommandSink sink(runtime);
-    const auto status = stage_scalar_target(sink, port, command.command_type, command.value);
+    const auto status = validate_scalar_target(port, command.command_type, command.value);
     if (status == HAKO_ROBOT_RUNTIME_OK) {
-        commit_targets(sink);
+        runtime.controller->set(port.state_index, command.value);
     }
     return status;
 }
@@ -220,26 +256,44 @@ int32_t write_external(
 {
     // Prepare a candidate copy before calling the adapter. A rejected input
     // cannot replace the previously accepted payload or physical targets.
-    std::vector<std::byte> candidate;
     const bool retain = port.adapter.update != nullptr;
-    if (retain && size != 0) {
-        candidate.resize(size);
-        std::memcpy(candidate.data(), data, size);
+    if (retain) {
+        port.staged_input.resize(size);
+        if (size != 0) {
+            std::memcpy(port.staged_input.data(), data, size);
+        }
     }
     const auto now = runtime.snapshot->state().sample_time_usec;
     HakoRobotRuntimeCommandSink sink(runtime);
     const auto status = invoke_write(runtime, port, port.adapter.write,
-        retain ? candidate.data() : data, size, now, sink);
+        retain ? port.staged_input.data() : data, size, now, sink);
     if (status != HAKO_ROBOT_RUNTIME_OK) {
         return status;
     }
     commit_targets(sink);
     if (retain) {
-        port.retained_input = std::move(candidate);
+        port.retained_input.swap(port.staged_input);
+        port.staged_input.clear();
         port.input_time_usec = now;
         port.has_input = true;
     }
     return HAKO_ROBOT_RUNTIME_OK;
+}
+
+int32_t write_payload(
+    HakoRobotRuntime& runtime, HakoRobotRuntimeIo& port,
+    const void* data, size_t size, bool fixed_only)
+{
+    if ((fixed_only && port.data_layout != HAKO_ROBOT_RUNTIME_DATA_FIXED)
+        || !valid_payload_size(port, size)) {
+        return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O data size does not match");
+    }
+    if (size != 0 && data == nullptr) {
+        return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "I/O data buffer is required");
+    }
+    return port.external
+        ? write_external(runtime, port, data, size)
+        : write_standard(runtime, port, data);
 }
 
 int32_t transfer_write(
@@ -252,16 +306,18 @@ int32_t transfer_write(
     if (status != HAKO_ROBOT_RUNTIME_OK) {
         return status;
     }
-    if ((fixed_only && port.data_layout != HAKO_ROBOT_RUNTIME_DATA_FIXED)
-        || !valid_payload_size(port, size)) {
-        return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O data size does not match");
+    return write_payload(runtime, port, data, size, fixed_only);
+}
+
+int32_t transfer_typed_write(
+    HakoRobotRuntime& runtime, const HakoRobotRuntimeTypedIo* io,
+    const void* data, size_t size, bool fixed_only)
+{
+    const auto& typed = checked_typed_io(runtime, io);
+    if (typed.direction != HAKO_ROBOT_RUNTIME_IO_WRITE) {
+        return fail(HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH, "I/O direction does not match");
     }
-    if (size != 0 && data == nullptr) {
-        return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "I/O data buffer is required");
-    }
-    return port.external
-        ? write_external(runtime, port, data, size)
-        : write_standard(runtime, port, data);
+    return write_payload(runtime, *typed.port, data, size, fixed_only);
 }
 
 } // namespace
@@ -294,6 +350,11 @@ const HakoRobotRuntimeIo& checked_io(
 const HakoRobotRuntimeIo* add_io(
     HakoRobotRuntime& runtime, std::unique_ptr<HakoRobotRuntimeIo> io)
 {
+    if (io->external) {
+        // One active scope per port, including nested provider reads.
+        runtime.active_callbacks.reserve(runtime.io_catalog.size() + 1);
+    }
+    io->typed.port = io.get();
     const auto* address = io.get();
     const auto [it, inserted] = runtime.io_handles.insert(address);
     if (!inserted) {
@@ -352,6 +413,7 @@ int32_t reset_io_adapters(HakoRobotRuntime& runtime, uint64_t time_usec)
     for (const auto& io : runtime.io_catalog) {
         io->clear_views();
         io->retained_input.clear();
+        io->staged_input.clear();
         io->input_time_usec = 0;
         io->has_input = false;
     }
@@ -480,6 +542,11 @@ int32_t hako_robot_runtime_register_io(
         io->external = true;
         io->adapter = descriptor;
         io->adapter.name = io->name.c_str();
+        if (descriptor.update != nullptr && type->layout == HAKO_ROBOT_RUNTIME_DATA_FIXED) {
+            // Reserve both buffers while configuring a fixed-size retained input.
+            io->retained_input.reserve(type->byte_size);
+            io->staged_input.reserve(type->byte_size);
+        }
         result = detail::add_io(handle, std::move(io));
         return HAKO_ROBOT_RUNTIME_OK;
     });
@@ -560,6 +627,33 @@ int32_t hako_robot_runtime_get_io_info(
     });
 }
 
+int32_t hako_robot_runtime_bind_io(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeIoDirection direction, HakoRobotRuntimeDataType expected_type,
+    HakoRobotRuntimeDataLayout layout, size_t data_size, const HakoRobotRuntimeTypedIo** out)
+{
+    return call([&]() -> int32_t {
+        auto& result = checked_pointer(out, "typed I/O handle output is required");
+        result = nullptr;
+        auto& handle = checked_mutable_runtime(runtime);
+        auto& port = const_cast<HakoRobotRuntimeIo&>(checked_io(handle, io));
+        const auto status = validate_access(port, direction, expected_type);
+        if (status != HAKO_ROBOT_RUNTIME_OK) {
+            return status;
+        }
+        if (port.data_layout != layout) {
+            return fail(HAKO_ROBOT_RUNTIME_TYPE_MISMATCH, "I/O data layout does not match");
+        }
+        if (port.data_size != data_size) {
+            return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O data size does not match");
+        }
+        port.typed.direction = direction;
+        handle.typed_handles.insert(&port.typed);
+        result = &port.typed;
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
 int32_t hako_robot_runtime_read(
     const HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
     HakoRobotRuntimeDataType expected_type, void* out, size_t out_size)
@@ -598,5 +692,44 @@ int32_t hako_robot_runtime_write_raw(
 {
     return call([&]() -> int32_t {
         return transfer_write(checked_mutable_runtime(runtime), io, expected_type, data, data_size, false);
+    });
+}
+
+int32_t hako_robot_runtime_read_typed(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    void* out, size_t out_size)
+{
+    return call([&]() -> int32_t {
+        size_t actual = 0;
+        return transfer_typed_read(checked_runtime(runtime), io, out, out_size, actual, true);
+    });
+}
+
+int32_t hako_robot_runtime_write_typed(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    const void* data, size_t data_size)
+{
+    return call([&]() -> int32_t {
+        return transfer_typed_write(checked_mutable_runtime(runtime), io, data, data_size, true);
+    });
+}
+
+int32_t hako_robot_runtime_read_raw_typed(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    void* out, size_t capacity, size_t* actual_size)
+{
+    return call([&]() -> int32_t {
+        auto& actual = checked_pointer(actual_size, "actual payload size output is required");
+        actual = 0;
+        return transfer_typed_read(checked_runtime(runtime), io, out, capacity, actual, false);
+    });
+}
+
+int32_t hako_robot_runtime_write_raw_typed(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeTypedIo* io,
+    const void* data, size_t data_size)
+{
+    return call([&]() -> int32_t {
+        return transfer_typed_write(checked_mutable_runtime(runtime), io, data, data_size, false);
     });
 }

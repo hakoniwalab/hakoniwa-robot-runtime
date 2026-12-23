@@ -89,6 +89,11 @@ inline std::string_view checked_name(const char* name)
     return name;
 }
 
+struct ScalarTarget {
+    size_t index;
+    double value;
+};
+
 } // namespace hakoniwa::robot_runtime::embedded::detail
 
 struct HakoRobotRuntime {
@@ -97,7 +102,9 @@ struct HakoRobotRuntime {
     std::unique_ptr<hakoniwa::robot_runtime::runtime::ActuatorRuntime> instance;
     std::vector<std::unique_ptr<HakoRobotRuntimeIo>> io_catalog;
     std::unordered_set<const HakoRobotRuntimeIo*> io_handles;
+    std::unordered_set<const HakoRobotRuntimeTypedIo*> typed_handles;
     mutable std::vector<const HakoRobotRuntimeIo*> active_callbacks;
+    std::vector<hakoniwa::robot_runtime::embedded::detail::ScalarTarget> staged_targets;
     uint64_t physics_step_usec {};
     bool faulted {false};
     bool started {false};
