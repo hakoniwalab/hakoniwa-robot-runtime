@@ -32,6 +32,9 @@ set(HAKO_RUNTIME_ACTUATOR_LOOP_SOURCES
     "${HAKO_RUNTIME_SRC_DIR}/runtime/arbiter/priority_command_arbiter.cpp"
 )
 
+# In-process composition and the public C ABI.
+set(HAKO_RUNTIME_EMBEDDED_SOURCES "${HAKO_RUNTIME_SRC_DIR}/embedded/runtime.cpp")
+
 set(HAKO_RUNTIME_ACTUATOR_COMPONENTS_SOURCES
     "${HAKO_RUNTIME_SRC_DIR}/runtime/runtime_factory.cpp"
     "${HAKO_RUNTIME_SRC_DIR}/runtime/source/joint_trajectory_command_source.cpp"

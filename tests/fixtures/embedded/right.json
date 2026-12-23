@@ -1,0 +1,8 @@
+{
+  "spec": {
+    "joint_name": "right_joint",
+    "type": "velocity",
+    "limit": {"velocity": 10.0}
+  },
+  "mjcf_binding": {"actuator_name": "right_motor"}
+}

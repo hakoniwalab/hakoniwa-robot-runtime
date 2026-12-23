@@ -18,7 +18,8 @@ bool load_state_output_definitions(
     }
 
     for (const auto& component : context.components) {
-        if (component.value("kind", "") != "state_output"
+        if (!context.uses_pdu()
+            || component.value("kind", "") != "state_output"
             || component.value("type", "") != "joint_state") {
             continue;
         }
@@ -159,8 +160,9 @@ bool load_state_output_definitions(
                 error, "MultiDOF state output")
             || !required_string(component, "config", config_value,
                 error, "MultiDOF state output")
-            || !required_string(component, "pdu_robot", output.pdu_robot,
-                error, "MultiDOF state output")) {
+            || (context.uses_pdu()
+                && !required_string(component, "pdu_robot", output.pdu_robot,
+                    error, "MultiDOF state output"))) {
             return false;
         }
         const fs::path config_path = resolve(context.base_path, config_value);
@@ -174,30 +176,32 @@ bool load_state_output_definitions(
             || !root.contains("spec") || !root.at("spec").is_object()
             || !root.contains("mjcf_binding")
             || !root.at("mjcf_binding").is_object()
-            || !root.contains("pdu_config")
-            || !root.at("pdu_config").is_object()) {
+            || (context.uses_pdu()
+                && (!root.contains("pdu_config") || !root.at("pdu_config").is_object()))) {
             return fail(error,
                 "invalid MultiDOF state output config: "
                 + config_path.string());
         }
 
-        const auto& pdu = root.at("pdu_config");
-        std::string message_type;
-        if (!required_string(pdu, "pdu_name", output.pdu_name,
-                error, "MultiDOF pdu_config")
-            || !required_string(pdu, "message_type", message_type,
-                error, "MultiDOF pdu_config")
-            || message_type != "sensor_msgs/MultiDOFJointState"
-            || !pdu.contains("update_rate_hz")
-            || !pdu.at("update_rate_hz").is_number()) {
-            return fail(error,
-                "MultiDOF output requires sensor_msgs/MultiDOFJointState and update_rate_hz");
-        }
-        output.update_rate_hz = pdu.at("update_rate_hz").get<double>();
-        if (!std::isfinite(output.update_rate_hz)
-            || output.update_rate_hz <= 0.0) {
-            return fail(error,
-                "MultiDOF output rate must be finite and positive");
+        if (context.uses_pdu()) {
+            const auto& pdu = root.at("pdu_config");
+            std::string message_type;
+            if (!required_string(pdu, "pdu_name", output.pdu_name,
+                    error, "MultiDOF pdu_config")
+                || !required_string(pdu, "message_type", message_type,
+                    error, "MultiDOF pdu_config")
+                || message_type != "sensor_msgs/MultiDOFJointState"
+                || !pdu.contains("update_rate_hz")
+                || !pdu.at("update_rate_hz").is_number()) {
+                return fail(error,
+                    "MultiDOF output requires sensor_msgs/MultiDOFJointState and update_rate_hz");
+            }
+            output.update_rate_hz = pdu.at("update_rate_hz").get<double>();
+            if (!std::isfinite(output.update_rate_hz)
+                || output.update_rate_hz <= 0.0) {
+                return fail(error,
+                    "MultiDOF output rate must be finite and positive");
+            }
         }
 
         const auto& spec = root.at("spec");
@@ -248,7 +252,7 @@ bool load_state_output_definitions(
             return fail(error,
                 "MultiDOF body bindings contain names absent from spec");
         }
-        if (!verify_pdu_binding(
+        if (context.uses_pdu() && !verify_pdu_binding(
                 context,
                 output.pdu_robot,
                 output.pdu_name,

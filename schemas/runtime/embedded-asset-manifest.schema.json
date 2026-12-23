@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hakoniwa.dev/schemas/robot-runtime-embedded-asset-manifest.schema.json",
+  "title": "Hakoniwa Robot Runtime embedded asset manifest",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "model", "runtime_config", "components"],
+  "properties": {
+    "$schema": {"type": "string"},
+    "schema_version": {"const": 1},
+    "name": {"type": "string", "minLength": 1},
+    "description": {"type": "string"},
+    "model": {"type": "string", "minLength": 1},
+    "runtime_config": {"type": "string", "minLength": 1},
+    "pdu_def": {"type": "string", "minLength": 1},
+    "endpoint": {"type": "string", "minLength": 1},
+    "robots": {"type": "array", "maxItems": 0},
+    "components": {
+      "type": "array",
+      "items": {
+        "allOf": [
+          {"$ref": "https://hakoniwa.dev/schemas/robot-runtime-asset-manifest.schema.json#/$defs/component"},
+          {
+            "oneOf": [
+              {
+                "properties": {
+                  "kind": {"const": "actuator"},
+                  "type": {"enum": ["joint_position_actuator", "joint_velocity_actuator", "joint_torque_actuator"]}
+                }
+              },
+              {
+                "properties": {
+                  "kind": {"const": "sensor"},
+                  "type": {"const": "sensor_instances"}
+                }
+              },
+              {
+                "properties": {
+                  "kind": {"const": "state_output"},
+                  "type": {"enum": ["joint_state", "multi_dof_joint_state", "sensor_output"]}
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

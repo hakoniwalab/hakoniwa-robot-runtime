@@ -6,6 +6,9 @@
 #if defined(HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR) && HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR
 #include "runtime/sensor/sensor_catalog.hpp"
 #include "runtime/sensor/sensor_registry.hpp"
+#if defined(HAKONIWA_ROBOT_RUNTIME_EMBEDDED_SENSOR_CATALOG)
+#include "embedded_sensor_catalog.hpp"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -18,7 +21,8 @@ namespace hakoniwa::robot_runtime::runtime::detail {
 
 #if defined(HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR) && HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR
 
-#ifndef HAKONIWA_ROBOT_RUNTIME_SENSOR_CATALOG_PATH
+#if !defined(HAKONIWA_ROBOT_RUNTIME_SENSOR_CATALOG_PATH) \
+    && !defined(HAKONIWA_ROBOT_RUNTIME_EMBEDDED_SENSOR_CATALOG)
 #error "HAKONIWA_ROBOT_RUNTIME_SENSOR_CATALOG_PATH must name catalog/sensor-implementations.json"
 #endif
 
@@ -581,7 +585,9 @@ bool load_sensor_definitions(
     }
     bool any_sensor = false;
     for (const auto& component : context.components) {
-        any_sensor = any_sensor || is_sensor_component(component);
+        any_sensor = any_sensor || (context.uses_pdu()
+            ? is_sensor_component(component)
+            : component.value("kind", "") == kSensorKind);
     }
     if (!any_sensor) {
         return true;
@@ -593,9 +599,15 @@ bool load_sensor_definitions(
             "the manifest has sensors, but no sensor implementation is linked into this application");
     }
     sensor::SensorCatalog catalog;
+#if defined(HAKONIWA_ROBOT_RUNTIME_EMBEDDED_SENSOR_CATALOG)
+    if (!sensor::parse_sensor_catalog(json::parse(embedded_sensor_catalog_json), catalog, error)) {
+        return false;
+    }
+#else
     if (!sensor::load_sensor_catalog(HAKONIWA_ROBOT_RUNTIME_SENSOR_CATALOG_PATH, catalog, error)) {
         return false;
     }
+#endif
 
     std::unordered_set<std::string> names;
     for (const auto& component : context.components) {
@@ -609,7 +621,8 @@ bool load_sensor_definitions(
         if (!required_string(component, "id", component_id, error, "sensor component")
             || !required_string(component, "type", type, error, "sensor component")
             || !required_string(component, "config", config_value, error, "sensor component")
-            || !required_string(component, "pdu_robot", pdu_robot, error, "sensor component")) {
+            || (context.uses_pdu()
+                && !required_string(component, "pdu_robot", pdu_robot, error, "sensor component"))) {
             return false;
         }
         if (type != kSensorInstancesType) {
@@ -660,6 +673,10 @@ bool load_sensor_definitions(
             return fail(error, owner + ": a magnetometer needs runtime config"
                 " sensors.world.magnetic_field (the earth field at the world)");
         }
+    }
+
+    if (!context.uses_pdu()) {
+        return true;
     }
 
     std::unordered_map<std::string, const RuntimeSensorConfig*> by_name;

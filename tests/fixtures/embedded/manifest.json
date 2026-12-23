@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "name": "EmbeddedTest",
+  "model": "model.xml",
+  "runtime_config": "runtime.json",
+  "components": [
+    {"id": "left", "kind": "actuator", "type": "joint_velocity_actuator", "config": "left.json"},
+    {"id": "right", "kind": "actuator", "type": "joint_velocity_actuator", "config": "right.json"},
+    {"id": "body", "kind": "state_output", "type": "multi_dof_joint_state", "config": "body.json"}
+  ]
+}

@@ -1,0 +1,6 @@
+#pragma once
+
+namespace hakoniwa::robot_runtime::runtime::detail {
+inline constexpr char embedded_sensor_catalog_json[] =
+    R"HAKO_CATALOG(@HAKO_RUNTIME_SENSOR_CATALOG_JSON@)HAKO_CATALOG";
+}

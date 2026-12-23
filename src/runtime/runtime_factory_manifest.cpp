@@ -495,6 +495,28 @@ static bool validate_component_headers(
     return true;
 }
 
+static bool validate_embedded_components(
+    const std::vector<json>& components, std::string* error)
+{
+    for (const auto& component : components) {
+        const auto kind = component.at("kind").get<std::string>();
+        const auto type = component.at("type").get<std::string>();
+        if ((kind == "actuator"
+                && (type == "joint_position_actuator"
+                    || type == "joint_velocity_actuator"
+                    || type == "joint_torque_actuator"))
+            || (kind == "sensor" && type == "sensor_instances")
+            || (kind == "state_output"
+                && (type == "joint_state" || type == "multi_dof_joint_state"
+                    || type == "sensor_output"))) {
+            continue;
+        }
+        return fail(error, "unsupported embedded Runtime component: "
+            + component.at("id").get<std::string>() + " (" + kind + "/" + type + ")");
+    }
+    return true;
+}
+
 bool verify_pdu_binding(
     RuntimeParseContext& context,
     const std::string& pdu_robot,
@@ -553,7 +575,7 @@ bool resolve_runtime_definition(
 {
     if (input.manifest_base_path.empty()
         || input.model_path.empty()
-        || input.pdu_definition_path.empty()
+        || (input.mode == RuntimeInputMode::Endpoint && input.pdu_definition_path.empty())
         || input.runtime_config_path.empty()
         || input.components_json.empty()) {
         return detail::fail(
@@ -564,6 +586,7 @@ bool resolve_runtime_definition(
     detail::RuntimeParseContext context;
     context.base_path = input.manifest_base_path;
     context.pdu_definition_path = input.pdu_definition_path;
+    context.mode = input.mode;
 
     detail::json components_root;
     try {
@@ -595,11 +618,24 @@ bool resolve_runtime_definition(
             error_message)) {
         return false;
     }
+    if (!context.uses_pdu()
+        && !detail::validate_embedded_components(context.components, error_message)) {
+        return false;
+    }
 
     RuntimeDefinition definition;
     definition.model_path = input.model_path;
-    if (!detail::load_robots(input.robots_json, context.base_path, definition, error_message)
-        || !detail::load_initial_body_poses(
+    if (context.uses_pdu()) {
+        if (!detail::load_robots(input.robots_json, context.base_path, definition, error_message)) {
+            return false;
+        }
+    } else {
+        const auto robots = detail::json::parse(input.robots_json, nullptr, false);
+        if (!robots.is_array() || !robots.empty()) {
+            return detail::fail(error_message, "embedded Runtime does not support RPC robots");
+        }
+    }
+    if (!detail::load_initial_body_poses(
             context.runtime_root, definition, error_message)
         || !detail::load_person_initial_poses(
             context.runtime_root, definition, error_message)

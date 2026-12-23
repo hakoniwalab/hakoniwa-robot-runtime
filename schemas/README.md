@@ -15,6 +15,7 @@ Current Runtime-owned schemas:
 - `components/sensor-output.schema.json`
 - `input/logical-joy-layout.schema.json`
 - `runtime/asset-manifest.schema.json` for Robot Runtime asset manifests, including the optional `robots` list
+- `runtime/embedded-asset-manifest.schema.json` for the physical component subset loaded by the embedded C API
 - `runtime/actuator-runtime.schema.json`
 
 These files are the source of truth for the corresponding Runtime-owned contracts. Consumers should reference the stable `https://hakoniwa.dev/schemas/...` IDs and resolve them to this repository during local validation.
