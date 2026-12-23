@@ -1,8 +1,9 @@
 #pragma once
 
-#include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include "hakoniwa/robot_runtime/embedded/io_extension.h"
 #include "runtime/runtime_definition.hpp"
 
+#include <cstddef>
 #include <memory>
 #include <string>
 #include <vector>
@@ -17,12 +18,19 @@ struct HakoRobotRuntimeIo {
     std::string name;
     HakoRobotRuntimeIoKind kind {};
     HakoRobotRuntimeDataType data_type {};
+    HakoRobotRuntimeDataLayout data_layout {HAKO_ROBOT_RUNTIME_DATA_FIXED};
     size_t data_size {};
     size_t state_index {};
     HakoRobotRuntimeCommandType command_type {HAKO_ROBOT_RUNTIME_COMMAND_NONE};
     double command_min {};
     double command_max {};
     SensorReader sensor_reader {nullptr};
+
+    bool external {false};
+    HakoRobotRuntimeIoAdapterV1 adapter {};
+    std::vector<std::byte> retained_input;
+    uint64_t input_time_usec {};
+    bool has_input {false};
 
     // Convert compound array elements once per immutable sensor sample.
     // Primitive arrays are borrowed directly from the RobotState snapshot.
@@ -39,6 +47,7 @@ namespace hakoniwa::robot_runtime::embedded::detail {
 [[nodiscard]] std::vector<HakoRobotRuntimeIo> make_io_catalog(
     const runtime::RuntimeDefinition& definition);
 
+[[nodiscard]] HakoRobotRuntimeIoDirection io_direction(HakoRobotRuntimeIoKind kind) noexcept;
 [[nodiscard]] HakoRobotRuntimeIoInfoV1 describe_io(const HakoRobotRuntimeIo& io) noexcept;
 
 /** Writes a validated public record, or returns false if the sensor has no sample. */

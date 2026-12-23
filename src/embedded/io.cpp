@@ -1,4 +1,5 @@
 #include "embedded/io.hpp"
+#include "embedded/type_registry.hpp"
 
 #include <algorithm>
 #include <cstring>
@@ -202,37 +203,36 @@ bool read_rgb_images(const HakoRobotRuntimeIo& io, const rr::SensorReading& read
 struct SensorType {
     std::string_view name;
     HakoRobotRuntimeDataType type;
-    size_t size;
     HakoRobotRuntimeIo::SensorReader read;
 };
 
 constexpr SensorType sensor_types[] = {
-    {"joint", HAKO_ROBOT_RUNTIME_TYPE_JOINT_SENSOR_V1, sizeof(HakoRobotRuntimeJointSensorV1), read_joint},
-    {"rangefinder", HAKO_ROBOT_RUNTIME_TYPE_RANGE_V1, sizeof(HakoRobotRuntimeRangeV1), read_range},
-    {"imu", HAKO_ROBOT_RUNTIME_TYPE_IMU_V1, sizeof(HakoRobotRuntimeImuV1), read_imu},
-    {"force_torque", HAKO_ROBOT_RUNTIME_TYPE_FORCE_TORQUE_V1,
-        sizeof(HakoRobotRuntimeForceTorqueV1), read_force_torque},
-    {"mag", HAKO_ROBOT_RUNTIME_TYPE_MAGNETIC_FIELD_V1,
-        sizeof(HakoRobotRuntimeMagneticFieldV1), read_magnetic_field},
-    {"baro", HAKO_ROBOT_RUNTIME_TYPE_PRESSURE_V1,
-        sizeof(HakoRobotRuntimePressureV1), read_pressure},
-    {"gps", HAKO_ROBOT_RUNTIME_TYPE_GPS_V1, sizeof(HakoRobotRuntimeGpsV1), read_gps},
-    {"lidar", HAKO_ROBOT_RUNTIME_TYPE_LIDAR_V1, sizeof(HakoRobotRuntimeLidarV1), read_lidar},
-    {"depth_camera", HAKO_ROBOT_RUNTIME_TYPE_DEPTH_IMAGE_V1,
-        sizeof(HakoRobotRuntimeDepthImageV1), read_depth_image},
-    {"rgb_camera", HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1,
-        sizeof(HakoRobotRuntimeRgbImagesV1), read_rgb_images},
+    {"joint", HAKO_ROBOT_RUNTIME_TYPE_JOINT_SENSOR_V1, read_joint},
+    {"rangefinder", HAKO_ROBOT_RUNTIME_TYPE_RANGE_V1, read_range},
+    {"imu", HAKO_ROBOT_RUNTIME_TYPE_IMU_V1, read_imu},
+    {"force_torque", HAKO_ROBOT_RUNTIME_TYPE_FORCE_TORQUE_V1, read_force_torque},
+    {"mag", HAKO_ROBOT_RUNTIME_TYPE_MAGNETIC_FIELD_V1, read_magnetic_field},
+    {"baro", HAKO_ROBOT_RUNTIME_TYPE_PRESSURE_V1, read_pressure},
+    {"gps", HAKO_ROBOT_RUNTIME_TYPE_GPS_V1, read_gps},
+    {"lidar", HAKO_ROBOT_RUNTIME_TYPE_LIDAR_V1, read_lidar},
+    {"depth_camera", HAKO_ROBOT_RUNTIME_TYPE_DEPTH_IMAGE_V1, read_depth_image},
+    {"rgb_camera", HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1, read_rgb_images},
 };
 
 HakoRobotRuntimeIo make_io(
     const std::string& name, HakoRobotRuntimeIoKind kind, HakoRobotRuntimeDataType type,
-    size_t size, size_t index)
+    size_t index)
 {
+    const auto* definition = data_type_registry().find(type);
+    if (definition == nullptr) {
+        throw std::logic_error("standard I/O data type is missing");
+    }
     HakoRobotRuntimeIo io;
     io.name = name;
     io.kind = kind;
     io.data_type = type;
-    io.data_size = size;
+    io.data_layout = definition->layout;
+    io.data_size = definition->byte_size;
     io.state_index = index;
     return io;
 }
@@ -245,22 +245,19 @@ std::vector<HakoRobotRuntimeIo> make_io_catalog(const rr::RuntimeDefinition& def
     for (size_t index = 0; index < definition.actuators.size(); ++index) {
         const auto& actuator = definition.actuators[index];
         auto command = make_io(actuator.component_id, HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND,
-            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1,
-            sizeof(HakoRobotRuntimeActuatorCommandV1), index);
+            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1, index);
         command.command_type = command_type(actuator.command_type);
         command.command_min = actuator.limits.minimum;
         command.command_max = actuator.limits.maximum;
         ports.push_back(std::move(command));
         ports.push_back(make_io(actuator.component_id, HAKO_ROBOT_RUNTIME_IO_ACTUATOR_STATE,
-            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1,
-            sizeof(HakoRobotRuntimeActuatorStateV1), index));
+            HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_STATE_V1, index));
     }
     size_t body_index = 0;
     for (const auto& output : definition.multi_dof_state_outputs) {
         for (const auto& body : output.bodies) {
             ports.push_back(make_io(body.state_id, HAKO_ROBOT_RUNTIME_IO_BODY_STATE,
-                HAKO_ROBOT_RUNTIME_TYPE_BODY_STATE_V1,
-                sizeof(HakoRobotRuntimeBodyStateV1), body_index++));
+                HAKO_ROBOT_RUNTIME_TYPE_BODY_STATE_V1, body_index++));
         }
     }
     for (size_t index = 0; index < definition.sensors.size(); ++index) {
@@ -271,19 +268,33 @@ std::vector<HakoRobotRuntimeIo> make_io_catalog(const rr::RuntimeDefinition& def
             throw std::invalid_argument("unsupported embedded sensor type: " + sensor.type);
         }
         auto io = make_io(sensor.name, HAKO_ROBOT_RUNTIME_IO_SENSOR,
-            descriptor->type, descriptor->size, index);
+            descriptor->type, index);
         io.sensor_reader = descriptor->read;
         ports.push_back(std::move(io));
     }
     return ports;
 }
 
+HakoRobotRuntimeIoDirection io_direction(HakoRobotRuntimeIoKind kind) noexcept
+{
+    switch (kind) {
+    case HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND:
+    case HAKO_ROBOT_RUNTIME_IO_INPUT:
+        return HAKO_ROBOT_RUNTIME_IO_WRITE;
+    case HAKO_ROBOT_RUNTIME_IO_ACTUATOR_STATE:
+    case HAKO_ROBOT_RUNTIME_IO_SENSOR:
+    case HAKO_ROBOT_RUNTIME_IO_BODY_STATE:
+    case HAKO_ROBOT_RUNTIME_IO_OUTPUT:
+        return HAKO_ROBOT_RUNTIME_IO_READ;
+    default:
+        return 0;
+    }
+}
+
 HakoRobotRuntimeIoInfoV1 describe_io(const HakoRobotRuntimeIo& io) noexcept
 {
     return {
-        io.name.c_str(), io.kind,
-        static_cast<HakoRobotRuntimeIoDirection>(io.kind == HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND
-            ? HAKO_ROBOT_RUNTIME_IO_WRITE : HAKO_ROBOT_RUNTIME_IO_READ),
+        io.name.c_str(), io.kind, io_direction(io.kind),
         io.data_type, io.command_type, io.data_size, io.command_min, io.command_max,
     };
 }

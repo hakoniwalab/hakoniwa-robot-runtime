@@ -95,6 +95,7 @@ install(TARGETS hakoniwa_robot_runtime EXPORT hakoniwa_robot_runtime_targets
 install(FILES
     include/hakoniwa/robot_runtime/embedded/runtime.h
     include/hakoniwa/robot_runtime/embedded/types.h
+    include/hakoniwa/robot_runtime/embedded/io_extension.h
     include/hakoniwa/robot_runtime/embedded/sensor_implementation.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/embedded)
 install(EXPORT hakoniwa_robot_runtime_targets
@@ -117,13 +118,15 @@ if(PROJECT_IS_TOP_LEVEL)
         add_test(NAME embedded-manifest-mode COMMAND hako-embedded-manifest-test
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded/manifest.json")
         add_executable(hako-embedded-io-types-test
-            tests/test_embedded_io_types.cpp src/embedded/io.cpp)
+            tests/test_embedded_io_types.cpp src/embedded/io.cpp src/embedded/type_registry.cpp)
         target_compile_features(hako-embedded-io-types-test PRIVATE cxx_std_20)
         target_compile_definitions(hako-embedded-io-types-test PRIVATE
             ${HAKO_RUNTIME_MOBILE_BASE_DEFINE}=1 ${HAKO_RUNTIME_SENSOR_DEFINE}=1)
         target_include_directories(hako-embedded-io-types-test PRIVATE
             "${HAKO_RUNTIME_INCLUDE_DIR}" "${HAKO_RUNTIME_SRC_DIR}")
+        target_link_libraries(hako-embedded-io-types-test PRIVATE Threads::Threads)
         add_test(NAME embedded-io-types COMMAND hako-embedded-io-types-test)
+        add_subdirectory(tests/embedded_extension)
         add_test(NAME runtime-source-catalog COMMAND
             "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_runtime_sources.cmake")
     endif()

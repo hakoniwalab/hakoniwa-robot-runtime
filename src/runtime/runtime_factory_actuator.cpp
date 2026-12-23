@@ -229,7 +229,7 @@ bool load_actuator_definitions(
         definition.actuators.push_back(std::move(actuator));
     }
 
-    if (definition.actuators.empty()) {
+    if (context.uses_pdu() && definition.actuators.empty()) {
         return fail(error,
             "manifest contains no scalar actuator components");
     }

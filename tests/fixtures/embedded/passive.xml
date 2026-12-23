@@ -1,0 +1,9 @@
+<mujoco model="embedded-passive-test">
+  <option timestep="0.001" gravity="0 0 0" integrator="implicitfast"/>
+  <worldbody>
+    <body name="base">
+      <freejoint name="base_free"/>
+      <geom type="box" size="0.1 0.1 0.05" mass="2"/>
+    </body>
+  </worldbody>
+</mujoco>

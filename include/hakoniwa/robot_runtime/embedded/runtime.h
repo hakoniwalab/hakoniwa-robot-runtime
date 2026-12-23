@@ -32,7 +32,8 @@ enum HakoRobotRuntimeStatus {
     HAKO_ROBOT_RUNTIME_ERROR = -4,
     HAKO_ROBOT_RUNTIME_TYPE_MISMATCH = -5,
     HAKO_ROBOT_RUNTIME_SIZE_MISMATCH = -6,
-    HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH = -7
+    HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH = -7,
+    HAKO_ROBOT_RUNTIME_BUFFER_TOO_SMALL = -8
 };
 
 typedef uint32_t HakoRobotRuntimeIoKind;
@@ -40,7 +41,9 @@ enum HakoRobotRuntimeIoKindId {
     HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND = 1,
     HAKO_ROBOT_RUNTIME_IO_ACTUATOR_STATE = 2,
     HAKO_ROBOT_RUNTIME_IO_SENSOR = 3,
-    HAKO_ROBOT_RUNTIME_IO_BODY_STATE = 4
+    HAKO_ROBOT_RUNTIME_IO_BODY_STATE = 4,
+    HAKO_ROBOT_RUNTIME_IO_INPUT = 5,
+    HAKO_ROBOT_RUNTIME_IO_OUTPUT = 6
 };
 
 typedef uint32_t HakoRobotRuntimeIoDirection;
@@ -56,8 +59,8 @@ typedef struct HakoRobotRuntimeIoInfoV1 {
     HakoRobotRuntimeIoDirection direction;
     HakoRobotRuntimeDataType data_type;
     HakoRobotRuntimeCommandType command_type;
-    size_t data_size; /* exact sizeof() of the public record */
-    /* The command type and limits are meaningful for actuator commands. */
+    size_t data_size; /* fixed record size or maximum variable payload length */
+    /* The command type and limits describe standard scalar actuator commands. */
     double command_min;
     double command_max;
 } HakoRobotRuntimeIoInfoV1;
@@ -103,20 +106,39 @@ HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_get_io_info(
     HakoRobotRuntimeIoInfoV1* out, size_t out_size);
 
 /*
- * Every transfer checks handle ownership, direction, expected data type and
- * the exact size of that type's public C record before accessing the buffer.
+ * Every transfer checks handle ownership, direction and expected data type.
+ * read/write require the exact size of a fixed-size data type.
  * read copies the record to caller-owned memory. Variable-size fields use
  * borrowed views as specified in types.h. A sensor which has not sampled yet
  * returns NOT_READY. A failed read leaves the output buffer untouched.
  *
- * write takes a HakoRobotRuntimeActuatorCommandV1 for an actuator command.
- * The configured command type must match and the value must be finite.
- * The target is retained until replaced or reset. The Plant applies limits.
+ * For standard scalar actuator commands, the configured command type must
+ * match and the value must be finite. The target is retained until replaced
+ * or reset. The Plant applies limits. External adapters can register other
+ * fixed-size and variable-size data types using io_extension.h.
  */
 HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_read(
     const HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
     HakoRobotRuntimeDataType expected_type, void* out, size_t out_size);
 HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_write(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeDataType expected_type, const void* data, size_t data_size);
+
+/*
+ * Raw transfers work with fixed-size and variable-size data types. For read,
+ * actual_size receives the payload length. NULL / 0 queries that length.
+ * If capacity is insufficient, BUFFER_TOO_SMALL reports the required length
+ * and leaves the buffer untouched. On other failures actual_size is zero.
+ * A fixed-size raw write still requires the exact record size. A variable-size
+ * raw write accepts up to the type's registered maximum, including zero bytes.
+ * A raw copy of a standard record containing a borrowed view follows the same
+ * lifetime rules as read().
+ */
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_read_raw(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeDataType expected_type, void* out, size_t capacity,
+    size_t* actual_size);
+HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_write_raw(
     HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
     HakoRobotRuntimeDataType expected_type, const void* data, size_t data_size);
 
