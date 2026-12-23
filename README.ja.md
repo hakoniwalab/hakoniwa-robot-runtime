@@ -64,6 +64,7 @@ PDU Definition / Endpoint config の構文そのものは `hakoniwa-pdu-endpoint
 ## Documentation
 
 - [docs/design.md](docs/design.md) — Runtime architecture / responsibility boundary
+- [docs/design-embedded-runtime.md](docs/design-embedded-runtime.md) — 組み込み共有ライブラリ、共通 C I/O と外部型・アダプタ登録
 - [docs/configuration.md](docs/configuration.md) — Asset Manifest、Runtime config、actuator / controller / state-output、PDU / Endpoint contract
 - [docs/design-controller-plugin.md](docs/design-controller-plugin.md) — プラグイン（opt-in）：ros2_control などの制御を Robot Runtime のプロセスの中で、シミュレーションの刻みで回す制御プラグインと、その共通の C の境界
 - [schemas/README.md](schemas/README.md) — Runtime-owned JSON Schemas

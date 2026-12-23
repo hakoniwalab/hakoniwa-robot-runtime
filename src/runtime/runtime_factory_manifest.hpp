@@ -6,6 +6,8 @@
 
 namespace hakoniwa::robot_runtime::runtime {
 
+enum class RuntimeInputMode { Endpoint, Embedded };
+
 /**
  * Manifest data delegated by the top-level ManifestFactory to RuntimeFactory.
  * Common document loading/path resolution is already complete here; Runtime
@@ -21,6 +23,7 @@ struct RuntimeFactoryInput {
     std::string runtime_config_path;
     std::string components_json;
     std::string robots_json {"[]"};
+    RuntimeInputMode mode {RuntimeInputMode::Endpoint};
 };
 
 /** Resolve and validate the Runtime-specific portion of one manifest. */

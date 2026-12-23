@@ -1,0 +1,4 @@
+{
+  "spec": {"frame_id": "world", "bodies": [{"name": "base"}]},
+  "mjcf_binding": {"bodies": [{"name": "base", "mjcf_freejoint": "base_free"}]}
+}

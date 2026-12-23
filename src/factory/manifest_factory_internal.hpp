@@ -22,6 +22,7 @@ struct ResolvedManifest {
 [[nodiscard]] bool resolve_manifest(
     const std::string& manifest_path,
     ResolvedManifest& output,
-    std::string* error_message = nullptr);
+    std::string* error_message = nullptr,
+    runtime::RuntimeInputMode mode = runtime::RuntimeInputMode::Endpoint);
 
 } // namespace hakoniwa::robot_runtime::factory::detail

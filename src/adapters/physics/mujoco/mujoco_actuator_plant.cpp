@@ -6,7 +6,8 @@
 #error "A sensor build needs HAKO_MUJOCO_ROBOTS_ENABLE_RAY_CASTER for the world's ray caster"
 #endif
 #if defined(HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR) && HAKONIWA_ROBOT_RUNTIME_ENABLE_SENSOR \
-    && !defined(HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER)
+    && !defined(HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER) \
+    && !defined(HAKONIWA_ROBOT_RUNTIME_HEADLESS_SENSORS)
 #error "A sensor build needs HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER for the world's image renderer"
 #endif
 #include "physics/physics_impl.hpp"

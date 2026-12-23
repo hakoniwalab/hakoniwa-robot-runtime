@@ -106,7 +106,8 @@ bool supported_model_file(
 bool resolve_manifest(
     const std::string& manifest_path,
     ResolvedManifest& output,
-    std::string* error_message)
+    std::string* error_message,
+    const runtime::RuntimeInputMode mode)
 {
     if (manifest_path.empty()) {
         return fail(error_message,
@@ -137,14 +138,16 @@ bool resolve_manifest(
     std::string pdu_definition;
     std::string endpoint;
     std::string runtime_config;
+    const bool uses_pdu = mode == runtime::RuntimeInputMode::Endpoint;
     if (!required_string(root, "name", resolved.name,
             error_message, "manifest")
         || !required_string(root, "model", model,
             error_message, "manifest")
-        || !required_string(root, "pdu_def", pdu_definition,
-            error_message, "manifest")
-        || !required_string(root, "endpoint", endpoint,
-            error_message, "manifest")
+        || (uses_pdu
+            && (!required_string(root, "pdu_def", pdu_definition,
+                    error_message, "manifest")
+                || !required_string(root, "endpoint", endpoint,
+                    error_message, "manifest")))
         || !required_string(root, "runtime_config", runtime_config,
             error_message, "manifest")) {
         return false;
@@ -158,29 +161,35 @@ bool resolve_manifest(
 
     const fs::path base = normalized.parent_path();
     const fs::path model_path = resolve(base, model);
-    const fs::path pdu_definition_path =
-        resolve(base, pdu_definition);
-    const fs::path endpoint_path = resolve(base, endpoint);
     const fs::path runtime_config_path =
         resolve(base, runtime_config);
 
     if (!regular_file(model_path, error_message)
-        || !supported_model_file(model_path, error_message)
-        || !regular_file(pdu_definition_path, error_message)
-        || !regular_file(endpoint_path, error_message)
-        || !regular_file(runtime_config_path, error_message)) {
+        || !supported_model_file(model_path, error_message)) {
         return false;
     }
 
-    resolved.pdu_definition_path = pdu_definition_path.string();
-    resolved.endpoint_path = endpoint_path.string();
+    if (uses_pdu) {
+        const auto pdu_definition_path = resolve(base, pdu_definition);
+        const auto endpoint_path = resolve(base, endpoint);
+        if (!regular_file(pdu_definition_path, error_message)
+            || !regular_file(endpoint_path, error_message)) {
+            return false;
+        }
+        resolved.pdu_definition_path = pdu_definition_path.string();
+        resolved.endpoint_path = endpoint_path.string();
+    }
+    if (!regular_file(runtime_config_path, error_message)) {
+        return false;
+    }
     resolved.runtime_input = {
         base.string(),
         model_path.string(),
-        pdu_definition_path.string(),
+        resolved.pdu_definition_path,
         runtime_config_path.string(),
         root.at("components").dump(),
         root.value("robots", json::array()).dump(),
+        mode,
     };
 
     output = std::move(resolved);

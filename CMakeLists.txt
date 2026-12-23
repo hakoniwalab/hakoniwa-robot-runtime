@@ -1,0 +1,133 @@
+cmake_minimum_required(VERSION 3.21)
+project(hakoniwa_robot_runtime LANGUAGES C CXX)
+
+# Standalone, caller-driven Runtime. The existing asset consumers can continue
+# to select source groups from HakoniwaRobotRuntimeSources.cmake.
+include(GNUInstallDirs)
+include(cmake/HakoniwaRobotRuntimeSources.cmake)
+
+set(HAKONIWA_MUJOCO_ROBOTS_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../hakoniwa-mujoco-robots"
+    CACHE PATH "MuJoCo Robots source")
+set(HAKONIWA_SENSOR_ADAPTER_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../hakoniwa-sensor-adapter"
+    CACHE PATH "Sensor Adapter source")
+set(MUJOCO_ROOT "" CACHE PATH "MuJoCo SDK root (include/, lib/)")
+
+find_package(Threads REQUIRED)
+if(NOT TARGET mujoco::mujoco)
+    if(NOT MUJOCO_ROOT)
+        message(FATAL_ERROR "Set MUJOCO_ROOT to the MuJoCo SDK or provide mujoco::mujoco")
+    endif()
+    file(READ "${CMAKE_CURRENT_SOURCE_DIR}/MUJOCO_VERSION.txt" mujoco_version)
+    string(STRIP "${mujoco_version}" mujoco_version)
+    find_path(HAKO_RUNTIME_MUJOCO_INCLUDE_DIR mujoco/mujoco.h
+        PATHS "${MUJOCO_ROOT}/include" REQUIRED NO_DEFAULT_PATH)
+    find_library(HAKO_RUNTIME_MUJOCO_LIBRARY
+        NAMES "mujoco.${mujoco_version}" "libmujoco.so.${mujoco_version}" mujoco
+        PATHS "${MUJOCO_ROOT}/lib" REQUIRED NO_DEFAULT_PATH)
+    add_library(hako_runtime_mujoco UNKNOWN IMPORTED)
+    set_target_properties(hako_runtime_mujoco PROPERTIES
+        IMPORTED_LOCATION "${HAKO_RUNTIME_MUJOCO_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${HAKO_RUNTIME_MUJOCO_INCLUDE_DIR}")
+    add_library(mujoco::mujoco ALIAS hako_runtime_mujoco)
+endif()
+
+if(NOT TARGET nlohmann_json::nlohmann_json)
+    set(json_include "${HAKONIWA_MUJOCO_ROBOTS_ROOT}/thirdparty/nolman/single_include")
+    if(NOT EXISTS "${json_include}/nlohmann/json.hpp")
+        message(FATAL_ERROR "MuJoCo Robots JSON submodule is missing: ${json_include}")
+    endif()
+    add_library(hako_runtime_json INTERFACE)
+    target_include_directories(hako_runtime_json SYSTEM INTERFACE "${json_include}")
+    add_library(nlohmann_json::nlohmann_json ALIAS hako_runtime_json)
+endif()
+
+set(catalog_path "${CMAKE_CURRENT_SOURCE_DIR}/catalog/sensor-implementations.json")
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${catalog_path}")
+file(READ "${catalog_path}" HAKO_RUNTIME_SENSOR_CATALOG_JSON)
+configure_file(cmake/embedded_sensor_catalog.hpp.in
+    "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_sensor_catalog.hpp" @ONLY)
+
+add_library(hakoniwa_robot_runtime SHARED
+    ${HAKO_RUNTIME_EMBEDDED_SOURCES}
+    ${HAKO_RUNTIME_ACTUATOR_LOOP_SOURCES}
+    ${HAKO_RUNTIME_ACTUATOR_MANIFEST_SOURCES}
+    ${HAKO_RUNTIME_MOBILE_BASE_MANIFEST_SOURCES}
+    ${HAKO_RUNTIME_MUJOCO_PLANT_SOURCES}
+    ${HAKO_RUNTIME_SENSOR_REGISTRY_SOURCES}
+    ${HAKO_RUNTIME_SENSOR_MUJOCO_SOURCES}
+    ${HAKO_RUNTIME_SENSOR_MANIFEST_SOURCES}
+    "${HAKO_RUNTIME_SRC_DIR}/factory/manifest_factory_manifest.cpp")
+add_library(hakoniwa::robot_runtime ALIAS hakoniwa_robot_runtime)
+target_compile_features(hakoniwa_robot_runtime PRIVATE cxx_std_20)
+target_compile_definitions(hakoniwa_robot_runtime PRIVATE
+    HAKO_ROBOT_RUNTIME_EMBEDDED_EXPORTS
+    ${HAKO_RUNTIME_MOBILE_BASE_DEFINE}=1
+    ${HAKO_RUNTIME_SENSOR_DEFINE}=1
+    HAKONIWA_ROBOT_RUNTIME_EMBEDDED_SENSOR_CATALOG=1
+    HAKONIWA_ROBOT_RUNTIME_HEADLESS_SENSORS=1
+    HAKO_MUJOCO_ROBOTS_ENABLE_RAY_CASTER)
+target_include_directories(hakoniwa_robot_runtime
+    PUBLIC
+        $<BUILD_INTERFACE:${HAKO_RUNTIME_INCLUDE_DIR}>
+        $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+    PRIVATE
+        "${HAKO_RUNTIME_SRC_DIR}" "${HAKO_RUNTIME_THIRD_PARTY_INCLUDE_DIR}"
+        "${CMAKE_CURRENT_BINARY_DIR}/generated"
+        "${HAKONIWA_MUJOCO_ROBOTS_ROOT}/src"
+        "${HAKONIWA_MUJOCO_ROBOTS_ROOT}/include"
+        "${HAKONIWA_SENSOR_ADAPTER_ROOT}/include")
+target_link_libraries(hakoniwa_robot_runtime PRIVATE
+    mujoco::mujoco nlohmann_json::nlohmann_json Threads::Threads)
+set_target_properties(hakoniwa_robot_runtime PROPERTIES
+    EXPORT_NAME robot_runtime
+    CXX_VISIBILITY_PRESET hidden
+    VISIBILITY_INLINES_HIDDEN ON)
+if(MUJOCO_ROOT)
+    set_target_properties(hakoniwa_robot_runtime PROPERTIES
+        BUILD_RPATH "${MUJOCO_ROOT}/lib"
+        INSTALL_RPATH "${MUJOCO_ROOT}/lib")
+endif()
+
+install(TARGETS hakoniwa_robot_runtime EXPORT hakoniwa_robot_runtime_targets
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(FILES
+    include/hakoniwa/robot_runtime/embedded/runtime.h
+    include/hakoniwa/robot_runtime/embedded/types.h
+    include/hakoniwa/robot_runtime/embedded/io_extension.h
+    include/hakoniwa/robot_runtime/embedded/sensor_implementation.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/embedded)
+install(EXPORT hakoniwa_robot_runtime_targets
+    FILE hakoniwa_robot_runtime-config.cmake
+    NAMESPACE hakoniwa::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/hakoniwa_robot_runtime)
+
+if(PROJECT_IS_TOP_LEVEL)
+    include(CTest)
+    if(BUILD_TESTING)
+        add_executable(hako-embedded-runtime-test tests/test_embedded_runtime.c)
+        target_link_libraries(hako-embedded-runtime-test PRIVATE hakoniwa::robot_runtime)
+        add_test(NAME embedded-runtime COMMAND hako-embedded-runtime-test
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded/manifest.json")
+        add_executable(hako-embedded-manifest-test
+            tests/test_embedded_manifest.cpp src/factory/manifest_factory_manifest.cpp)
+        target_compile_features(hako-embedded-manifest-test PRIVATE cxx_std_20)
+        target_include_directories(hako-embedded-manifest-test PRIVATE "${HAKO_RUNTIME_SRC_DIR}")
+        target_link_libraries(hako-embedded-manifest-test PRIVATE nlohmann_json::nlohmann_json)
+        add_test(NAME embedded-manifest-mode COMMAND hako-embedded-manifest-test
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded/manifest.json")
+        add_executable(hako-embedded-io-types-test
+            tests/test_embedded_io_types.cpp src/embedded/io.cpp src/embedded/type_registry.cpp)
+        target_compile_features(hako-embedded-io-types-test PRIVATE cxx_std_20)
+        target_compile_definitions(hako-embedded-io-types-test PRIVATE
+            ${HAKO_RUNTIME_MOBILE_BASE_DEFINE}=1 ${HAKO_RUNTIME_SENSOR_DEFINE}=1)
+        target_include_directories(hako-embedded-io-types-test PRIVATE
+            "${HAKO_RUNTIME_INCLUDE_DIR}" "${HAKO_RUNTIME_SRC_DIR}")
+        target_link_libraries(hako-embedded-io-types-test PRIVATE Threads::Threads)
+        add_test(NAME embedded-io-types COMMAND hako-embedded-io-types-test)
+        add_subdirectory(tests/embedded_extension)
+        add_test(NAME runtime-source-catalog COMMAND
+            "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_runtime_sources.cmake")
+    endif()
+endif()

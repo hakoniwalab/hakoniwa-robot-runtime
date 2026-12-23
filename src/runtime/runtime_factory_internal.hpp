@@ -22,6 +22,12 @@ struct RuntimeParseContext {
     json runtime_root;
     std::vector<json> components;
     std::unordered_map<std::string, json> pdu_types;
+    RuntimeInputMode mode {RuntimeInputMode::Endpoint};
+
+    [[nodiscard]] bool uses_pdu() const noexcept
+    {
+        return mode == RuntimeInputMode::Endpoint;
+    }
 };
 
 [[nodiscard]] bool fail(std::string* error, std::string message);

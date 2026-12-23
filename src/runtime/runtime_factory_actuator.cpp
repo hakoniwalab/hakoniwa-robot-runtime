@@ -137,8 +137,9 @@ bool load_actuator_definitions(
                 error, "scalar actuator component")
             || !required_string(component, "config", config_value,
                 error, "scalar actuator component")
-            || !required_string(component, "pdu_robot", actuator.pdu_robot,
-                error, "scalar actuator component")) {
+            || (context.uses_pdu()
+                && !required_string(component, "pdu_robot", actuator.pdu_robot,
+                    error, "scalar actuator component"))) {
             return false;
         }
 
@@ -156,8 +157,9 @@ bool load_actuator_definitions(
             || !config_root.at("spec").is_object()
             || !config_root.contains("mjcf_binding")
             || !config_root.at("mjcf_binding").is_object()
-            || !config_root.contains("pdu_config")
-            || !config_root.at("pdu_config").is_object()) {
+            || (context.uses_pdu()
+                && (!config_root.contains("pdu_config")
+                    || !config_root.at("pdu_config").is_object()))) {
             return fail(error,
                 "invalid joint actuator config: " + config_path.string());
         }
@@ -178,6 +180,11 @@ bool load_actuator_definitions(
         actuator.mujoco_actuator_name =
             config_root.at("mjcf_binding").value(
                 "actuator_name", actuator.joint_name);
+
+        if (!context.uses_pdu()) {
+            definition.actuators.push_back(std::move(actuator));
+            continue;
+        }
 
         const auto& pdu = config_root.at("pdu_config");
         std::string message_type;
@@ -222,7 +229,7 @@ bool load_actuator_definitions(
         definition.actuators.push_back(std::move(actuator));
     }
 
-    if (definition.actuators.empty()) {
+    if (context.uses_pdu() && definition.actuators.empty()) {
         return fail(error,
             "manifest contains no scalar actuator components");
     }

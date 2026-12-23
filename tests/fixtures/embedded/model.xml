@@ -1,0 +1,21 @@
+<mujoco model="embedded-runtime-test">
+  <option timestep="0.001" gravity="0 0 0" integrator="implicitfast"/>
+  <worldbody>
+    <body name="base">
+      <freejoint name="base_free"/>
+      <geom type="box" size="0.1 0.1 0.05" mass="2" contype="0" conaffinity="0"/>
+      <body name="left_wheel" pos="0 0.15 0">
+        <joint name="left_joint" type="hinge" axis="0 1 0" damping="0.001"/>
+        <geom type="sphere" size="0.05" mass="0.1" contype="0" conaffinity="0"/>
+      </body>
+      <body name="right_wheel" pos="0 -0.15 0">
+        <joint name="right_joint" type="hinge" axis="0 1 0" damping="0.001"/>
+        <geom type="sphere" size="0.05" mass="0.1" contype="0" conaffinity="0"/>
+      </body>
+    </body>
+  </worldbody>
+  <actuator>
+    <velocity name="left_motor" joint="left_joint" kv="0.1"/>
+    <velocity name="right_motor" joint="right_joint" kv="0.1"/>
+  </actuator>
+</mujoco>
