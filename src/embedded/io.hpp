@@ -1,0 +1,48 @@
+#pragma once
+
+#include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include "runtime/runtime_definition.hpp"
+
+#include <memory>
+#include <string>
+#include <vector>
+
+/** Private, stable entry in a Runtime's I/O catalog. */
+struct HakoRobotRuntimeIo {
+    using SensorReader = bool (*)(
+        const HakoRobotRuntimeIo&,
+        const hakoniwa::robot_runtime::runtime::SensorReading&,
+        void*);
+
+    std::string name;
+    HakoRobotRuntimeIoKind kind {};
+    HakoRobotRuntimeDataType data_type {};
+    size_t data_size {};
+    size_t state_index {};
+    HakoRobotRuntimeCommandType command_type {HAKO_ROBOT_RUNTIME_COMMAND_NONE};
+    double command_min {};
+    double command_max {};
+    SensorReader sensor_reader {nullptr};
+
+    // Convert compound array elements once per immutable sensor sample.
+    // Primitive arrays are borrowed directly from the RobotState snapshot.
+    mutable std::weak_ptr<const hakoniwa::robot_runtime::runtime::LidarScanReading> lidar_sample;
+    mutable std::vector<HakoRobotRuntimeLidarPointV1> lidar_points;
+    mutable std::weak_ptr<const hakoniwa::robot_runtime::runtime::RgbImagesReading> rgb_sample;
+    mutable std::vector<HakoRobotRuntimeRgbCameraImageV1> rgb_cameras;
+
+    void clear_views() const noexcept;
+};
+
+namespace hakoniwa::robot_runtime::embedded::detail {
+
+[[nodiscard]] std::vector<HakoRobotRuntimeIo> make_io_catalog(
+    const runtime::RuntimeDefinition& definition);
+
+[[nodiscard]] HakoRobotRuntimeIoInfoV1 describe_io(const HakoRobotRuntimeIo& io) noexcept;
+
+/** Writes a validated public record, or returns false if the sensor has no sample. */
+[[nodiscard]] bool read_io(
+    const HakoRobotRuntimeIo& io, const runtime::RobotState& state, void* output);
+
+} // namespace hakoniwa::robot_runtime::embedded::detail

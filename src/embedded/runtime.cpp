@@ -1,6 +1,8 @@
 #include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include "hakoniwa/robot_runtime/embedded/sensor_implementation.hpp"
 
 #include "adapters/physics/mujoco/mujoco_sensor_stage.hpp"
+#include "embedded/io.hpp"
 #include "factory/manifest_factory_internal.hpp"
 #include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_actuator_plant.hpp"
 #include "runtime/actuator_runtime.hpp"
@@ -24,6 +26,8 @@
 namespace rr = hakoniwa::robot_runtime::runtime;
 namespace mj = hakoniwa::robot_runtime::adapters::mujoco;
 namespace factory = hakoniwa::robot_runtime::factory::detail;
+namespace embedded = hakoniwa::robot_runtime::embedded;
+namespace io_detail = hakoniwa::robot_runtime::embedded::detail;
 
 namespace {
 
@@ -37,15 +41,9 @@ public:
         }
     }
 
-    bool set(std::string_view id, double value)
+    void set(size_t index, double value)
     {
-        const auto binding = std::find_if(bindings_.begin(), bindings_.end(),
-            [&](const Binding& item) { return item.id == id; });
-        if (binding == bindings_.end()) {
-            return false;
-        }
-        binding->value = value;
-        return true;
+        bindings_.at(index).value = value;
     }
 
     std::string_view id() const noexcept override { return "embedded-actuators"; }
@@ -165,7 +163,8 @@ struct HakoRobotRuntime {
     std::shared_ptr<DirectController> controller;
     std::shared_ptr<SnapshotPublisher> snapshot;
     std::unique_ptr<rr::ActuatorRuntime> instance;
-    std::unordered_set<std::string> range_names;
+    std::vector<HakoRobotRuntimeIo> io_catalog;
+    std::unordered_set<const HakoRobotRuntimeIo*> io_handles;
     std::uint64_t physics_step_usec {};
     bool faulted {false};
     bool started {false};
@@ -194,6 +193,35 @@ T& checked_runtime(T* handle)
     return runtime;
 }
 
+const HakoRobotRuntimeIo& checked_io(
+    const HakoRobotRuntime& runtime, const HakoRobotRuntimeIo* io)
+{
+    if (io == nullptr || !runtime.io_handles.contains(io)) {
+        throw std::invalid_argument("I/O handle does not belong to this Runtime");
+    }
+    return *io;
+}
+
+int32_t validate_transfer(
+    const HakoRobotRuntimeIo& io, HakoRobotRuntimeIoDirection direction,
+    HakoRobotRuntimeDataType expected_type, const void* data, size_t data_size)
+{
+    const auto info = io_detail::describe_io(io);
+    if (info.direction != direction) {
+        return fail(HAKO_ROBOT_RUNTIME_DIRECTION_MISMATCH, "I/O direction does not match");
+    }
+    if (info.data_type != expected_type) {
+        return fail(HAKO_ROBOT_RUNTIME_TYPE_MISMATCH, "I/O data type does not match");
+    }
+    if (info.data_size != data_size) {
+        return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O data size does not match");
+    }
+    if (data == nullptr) {
+        return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "I/O data buffer is required");
+    }
+    return HAKO_ROBOT_RUNTIME_OK;
+}
+
 std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
 {
     checked_name(path);
@@ -211,11 +239,10 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
     }
 
     auto handle = std::make_unique<HakoRobotRuntime>();
-    for (const auto& sensor : definition.sensors) {
-        if (sensor.type != "rangefinder") {
-            throw std::invalid_argument("unsupported embedded sensor type: " + sensor.type);
-        }
-        handle->range_names.insert(sensor.name);
+    handle->io_catalog = io_detail::make_io_catalog(definition);
+    handle->io_handles.reserve(handle->io_catalog.size());
+    for (const auto& io : handle->io_catalog) {
+        handle->io_handles.insert(&io);
     }
 
     auto plant = std::make_shared<mj::MujocoActuatorPlant>(definition);
@@ -238,7 +265,8 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
                 return plant_ptr->create_ray_caster(
                     mount.body, mount.position_m, mount.orientation_wxyz, mount.exclude_root_body);
             },
-            definition.sensor_world);
+            definition.sensor_world,
+            [plant_ptr = plant.get()]() { return plant_ptr->create_image_renderer(); });
         handle->instance->attach_sensors(std::move(stage), {});
     }
     handle->snapshot->initialize(handle->instance->reset());
@@ -259,14 +287,13 @@ const char* hako_robot_runtime_last_error(void)
     return last_error;
 }
 
-int32_t hako_robot_runtime_register_sensor_implementation(const void* descriptor)
+int32_t embedded::register_sensor_implementation(
+    const hakoniwa::sensor_adapter::SensorAdapterImplementation* descriptor) noexcept
 {
     return call([&]() -> int32_t {
         const std::lock_guard lock(sensor_registry_mutex);
-        const auto* implementation =
-            static_cast<const hakoniwa::sensor_adapter::SensorAdapterImplementation*>(descriptor);
         std::string error;
-        if (!rr::sensor::sensor_implementation_registry().add(implementation, &error)) {
+        if (!rr::sensor::sensor_implementation_registry().add(descriptor, &error)) {
             return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, error);
         }
         return HAKO_ROBOT_RUNTIME_OK;
@@ -300,6 +327,9 @@ int32_t hako_robot_runtime_reset(HakoRobotRuntime* runtime, uint64_t time_usec)
         handle.snapshot->initialize(handle.instance->reset(time_usec));
         if (handle.snapshot->state().sample_time_usec != time_usec) {
             throw std::runtime_error("physical model could not represent reset time");
+        }
+        for (const auto& io : handle.io_catalog) {
+            io.clear_views();
         }
         handle.faulted = false;
         return HAKO_ROBOT_RUNTIME_OK;
@@ -346,84 +376,113 @@ int32_t hako_robot_runtime_get_time(
     });
 }
 
-int32_t hako_robot_runtime_set_actuator(
-    HakoRobotRuntime* runtime, const char* actuator_id, double value)
+int32_t hako_robot_runtime_get_io_count(const HakoRobotRuntime* runtime, size_t* count)
+{
+    return call([&]() -> int32_t {
+        const auto& handle = checked_runtime(runtime);
+        checked_pointer(count, "I/O count output is required") = handle.io_catalog.size();
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
+int32_t hako_robot_runtime_get_io_at(
+    const HakoRobotRuntime* runtime, size_t index, const HakoRobotRuntimeIo** out)
+{
+    return call([&]() -> int32_t {
+        auto& result = checked_pointer(out, "I/O handle output is required");
+        result = nullptr;
+        const auto& handle = checked_runtime(runtime);
+        if (index >= handle.io_catalog.size()) {
+            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "I/O index out of range");
+        }
+        result = &handle.io_catalog[index];
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
+int32_t hako_robot_runtime_find_io(
+    const HakoRobotRuntime* runtime, HakoRobotRuntimeIoKind kind, const char* name,
+    const HakoRobotRuntimeIo** out)
+{
+    return call([&]() -> int32_t {
+        auto& result = checked_pointer(out, "I/O handle output is required");
+        result = nullptr;
+        const auto& handle = checked_runtime(runtime);
+        const auto io_name = checked_name(name);
+        const auto match = std::find_if(handle.io_catalog.begin(), handle.io_catalog.end(),
+            [&](const HakoRobotRuntimeIo& io) {
+                return io.kind == kind && io.name == io_name;
+            });
+        if (match == handle.io_catalog.end()) {
+            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "unknown I/O name or kind");
+        }
+        result = &*match;
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
+int32_t hako_robot_runtime_get_io_info(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeIoInfoV1* out, size_t out_size)
+{
+    return call([&]() -> int32_t {
+        const auto& handle = checked_runtime(runtime);
+        const auto& port = checked_io(handle, io);
+        if (out_size != sizeof(HakoRobotRuntimeIoInfoV1)) {
+            return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O info size does not match");
+        }
+        if (out == nullptr) {
+            return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "I/O info output is required");
+        }
+        const auto info = io_detail::describe_io(port);
+        std::memcpy(out, &info, sizeof(info));
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
+int32_t hako_robot_runtime_read(
+    const HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeDataType expected_type, void* out, size_t out_size)
+{
+    return call([&]() -> int32_t {
+        const auto& handle = checked_runtime(runtime);
+        const auto& port = checked_io(handle, io);
+        const auto status = validate_transfer(
+            port, HAKO_ROBOT_RUNTIME_IO_READ, expected_type, out, out_size);
+        if (status != HAKO_ROBOT_RUNTIME_OK) {
+            return status;
+        }
+        if (!io_detail::read_io(port, handle.snapshot->state(), out)) {
+            return fail(HAKO_ROBOT_RUNTIME_NOT_READY, "sensor sample is not ready");
+        }
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
+int32_t hako_robot_runtime_write(
+    HakoRobotRuntime* runtime, const HakoRobotRuntimeIo* io,
+    HakoRobotRuntimeDataType expected_type, const void* data, size_t data_size)
 {
     return call([&]() -> int32_t {
         auto& handle = checked_runtime(runtime);
-        const auto name = checked_name(actuator_id);
-        if (!std::isfinite(value)) {
+        const auto& port = checked_io(handle, io);
+        const auto status = validate_transfer(
+            port, HAKO_ROBOT_RUNTIME_IO_WRITE, expected_type, data, data_size);
+        if (status != HAKO_ROBOT_RUNTIME_OK) {
+            return status;
+        }
+        if (port.data_type != HAKO_ROBOT_RUNTIME_TYPE_ACTUATOR_COMMAND_V1) {
+            return fail(HAKO_ROBOT_RUNTIME_ERROR, "unsupported actuator command data type");
+        }
+        HakoRobotRuntimeActuatorCommandV1 command {};
+        std::memcpy(&command, data, sizeof(command));
+        if (command.command_type != port.command_type) {
+            return fail(HAKO_ROBOT_RUNTIME_TYPE_MISMATCH, "actuator command type does not match");
+        }
+        if (!std::isfinite(command.value)) {
             return fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "actuator target must be finite");
         }
-        if (!handle.controller->set(name, value)) {
-            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "unknown actuator");
-        }
-        return HAKO_ROBOT_RUNTIME_OK;
-    });
-}
-
-int32_t hako_robot_runtime_get_actuator(
-    const HakoRobotRuntime* runtime, const char* actuator_id, HakoRobotRuntimeActuatorState* out)
-{
-    return call([&]() -> int32_t {
-        const auto& handle = checked_runtime(runtime);
-        const auto name = checked_name(actuator_id);
-        auto& result = checked_pointer(out, "actuator state output is required");
-        const auto& states = handle.snapshot->state().actuators;
-        const auto state = std::find_if(states.begin(), states.end(),
-            [&](const rr::ActuatorState& item) { return item.actuator_id == name; });
-        if (state == states.end()) {
-            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "unknown actuator");
-        }
-        result = {state->simulation_time_usec, state->position_rad,
-            state->velocity_rad_per_sec, state->effort_newton_metre};
-        return HAKO_ROBOT_RUNTIME_OK;
-    });
-}
-
-int32_t hako_robot_runtime_get_body(
-    const HakoRobotRuntime* runtime, const char* body_id, HakoRobotRuntimeBodyState* out)
-{
-    return call([&]() -> int32_t {
-        const auto& handle = checked_runtime(runtime);
-        const auto name = checked_name(body_id);
-        auto& result = checked_pointer(out, "body state output is required");
-        const auto& states = handle.snapshot->state().bodies;
-        const auto state = std::find_if(states.begin(), states.end(),
-            [&](const rr::BodyState& item) { return item.body_id == name; });
-        if (state == states.end()) {
-            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "unknown body state binding");
-        }
-        result = {
-            state->simulation_time_usec,
-            {state->position.x, state->position.y, state->position.z},
-            {state->orientation.x, state->orientation.y, state->orientation.z, state->orientation.w},
-            {state->linear_velocity.x, state->linear_velocity.y, state->linear_velocity.z},
-            {state->angular_velocity.x, state->angular_velocity.y, state->angular_velocity.z},
-        };
-        return HAKO_ROBOT_RUNTIME_OK;
-    });
-}
-
-int32_t hako_robot_runtime_get_range(
-    const HakoRobotRuntime* runtime, const char* sensor_name, HakoRobotRuntimeRange* out)
-{
-    return call([&]() -> int32_t {
-        const auto& handle = checked_runtime(runtime);
-        const auto name = checked_name(sensor_name);
-        auto& result = checked_pointer(out, "range output is required");
-        if (!handle.range_names.contains(std::string(name))) {
-            return fail(HAKO_ROBOT_RUNTIME_NOT_FOUND, "unknown range sensor");
-        }
-        const auto& readings = handle.snapshot->state().sensor_readings;
-        const auto reading = std::find_if(readings.begin(), readings.end(),
-            [&](const rr::SensorReading& item) { return item.sensor_name == name; });
-        if (reading == readings.end() || !reading->has_sample || !reading->has_range) {
-            return fail(HAKO_ROBOT_RUNTIME_NOT_READY, "range sample is not ready");
-        }
-        const auto& range = reading->range;
-        result = {reading->sample_time_usec, range.range, range.min_range,
-            range.max_range, range.field_of_view, range.variance, range.radiation_type};
+        handle.controller->set(port.state_index, command.value);
         return HAKO_ROBOT_RUNTIME_OK;
     });
 }
