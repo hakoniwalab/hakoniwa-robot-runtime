@@ -825,7 +825,7 @@ Asset Manifestの例:
 
 `reference` は hakoniwa-sensor-adapter の中にある参照実装で、真の値だけを返します（誤差は一切足しません）。ほかのライブラリは要らず、アプリがソースから一緒にビルドします。
 
-`airsim` は Project AirSim のモデルの式を書き直した軽い実装です（必要なのは C++17 と Boost のヘッダだけです）。フィルタ・遅れ・飽和は持たず、GPS は位置の誤差を出しません（精度の報告も無いので、NavSatFix の共分散は UNKNOWN）。アプリは、実装の名前とライブラリをビルドの設定で与えてリンクします。ロボットアームでの準備は [hakoniwa-robot-arm のビルド手順](https://github.com/hakoniwalab/hakoniwa-robot-arm/blob/main/docs/procedures/build.md#センサの実装を選ぶ準備) にあります（`hakoniwa` 実装のライブラリは箱庭ラボへの問い合わせ）。
+`airsim` は Project AirSim のモデルの式を書き直した軽い実装です（必要なのは C++17 と Boost のヘッダだけです）。フィルタ・遅れ・飽和は持たず、GPS は位置の誤差を出しません（精度の報告も無いので、NavSatFix の共分散は UNKNOWN）。アプリは、実装の名前とライブラリをビルドの設定で与えてリンクします。ロボットアームでの準備は [hakoniwa-robot-arm の「センサの実装を選ぶ準備」](https://github.com/hakoniwalab/hakoniwa-robot-arm/blob/main/docs/development/sensors.md) にあります（`hakoniwa` 実装のライブラリは箱庭ラボへの問い合わせ）。
 
 <a id="3-runtime-config"></a>
 

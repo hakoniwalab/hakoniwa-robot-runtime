@@ -33,7 +33,7 @@ Docker  : 箱庭 ROS 2 Bridge ＋ ros2_control（HakoniwaSystem、arm_controller
 前提：
 
 - `hakoniwa-business-pack`、`hakoniwa-robot-arm`、`hakoniwa-robot-runtime`、`hakoniwa-pdu-ros` が同じディレクトリに並んでいること。`hakoniwa-robot-arm` は hakoniwalab 版（`git clone https://github.com/hakoniwalab/hakoniwa-robot-arm.git`）を使います（SO-101 のセンサーとプラグインのスイッチが入っています）。
-- そのディレクトリの `work-host` に、SO-101 の Foundation と Recipe が準備され、SO-101 の forge が済んでいること（hakoniwa-robot-arm の [host-docker のセットアップ](https://github.com/hakoniwalab/hakoniwa-robot-arm/blob/main/docs/procedures/host-docker/setup.md) で、Recipe を SO-101 にしたもの）。
+- そのディレクトリの `work-host` に、SO-101 の Foundation と Recipe が準備され、SO-101 の forge が済んでいること（hakoniwa-robot-arm の [ホストの準備の手順](https://github.com/hakoniwalab/hakoniwa-robot-arm/blob/main/docs/development/host-setup.md) で、Recipe を SO-101 にしたもの）。
 - Docker Desktop が動いていること。
 
 ### 1. ホスト：Robot Runtime と TCP Bridge を起動する
