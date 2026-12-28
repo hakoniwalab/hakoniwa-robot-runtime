@@ -1,4 +1,4 @@
-#include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include "hakoniwa/robot_runtime/embedded/runtime_parts.hpp"
 #include "hakoniwa/robot_runtime/embedded/sensor_implementation.hpp"
 
 #include "adapters/physics/mujoco/mujoco_sensor_stage.hpp"
@@ -103,7 +103,7 @@ std::mutex sensor_registry_mutex;
 constexpr auto max_time_usec =
     static_cast<std::uint64_t>(std::numeric_limits<std::int64_t>::max());
 
-std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
+std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path, embedded::RuntimeParts parts)
 {
     detail::checked_name(path);
     // As in the asset build, sensor adapters are registered in the process.
@@ -134,15 +134,37 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
     handle->physics_step_usec = plant->delta_time_usec();
     handle->controller = std::make_shared<detail::DirectController>(definition);
     handle->snapshot = std::make_shared<detail::SnapshotPublisher>();
-    auto arbiter = std::make_shared<rr::PriorityCommandArbiter>(
-        std::vector<rr::ControllerPriority>{{std::string(handle->controller->id()), 0, {}}});
+    parts.controllers.insert(parts.controllers.begin(), handle->controller);
+    parts.publishers.insert(parts.publishers.begin(), handle->snapshot);
+    // One group lets controllers command distinct actuators in the same step.
+    std::vector<rr::ControllerPriority> priorities;
+    priorities.reserve(parts.controllers.size());
+    const std::string group(handle->controller->id());
+    for (const auto& controller : parts.controllers) {
+        if (!controller) {
+            throw std::invalid_argument("controller must not be null");
+        }
+        priorities.push_back({std::string(controller->id()), 0, group});
+    }
+    auto arbiter = std::make_shared<rr::PriorityCommandArbiter>(std::move(priorities));
     handle->instance = std::make_unique<rr::ActuatorRuntime>(
-        std::vector<std::shared_ptr<rr::ICommandSource>>{},
-        std::vector<std::shared_ptr<rr::IController>>{handle->controller},
-        std::move(arbiter), plant,
-        std::vector<std::shared_ptr<rr::IStatePublisher>>{handle->snapshot});
+        std::move(parts.sources), std::move(parts.controllers), std::move(arbiter), plant,
+        std::move(parts.publishers));
 
     if (!definition.sensors.empty()) {
+        mj::MujocoSensorStage::ImageRendererFactory renderer_factory =
+            [plant_ptr = plant.get()]() { return plant_ptr->create_image_renderer(); };
+        if (parts.image_renderer) {
+            renderer_factory = [plant_ptr = plant.get(), factory = std::move(parts.image_renderer),
+                renderer = std::shared_ptr<hakoniwa::sensor_adapter::IImageRenderer>{},
+                called = false]() mutable {
+                if (!called) {
+                    called = true;
+                    renderer = factory(plant_ptr->model(), plant_ptr->data());
+                }
+                return renderer;
+            };
+        }
         auto stage = std::make_shared<mj::MujocoSensorStage>(
             plant->model(), plant->data(), definition.sensors, definition.sensor_seed,
             plant->delta_time_usec(), rr::sensor::sensor_implementation_registry(),
@@ -150,8 +172,7 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path)
                 return plant_ptr->create_ray_caster(
                     mount.body, mount.position_m, mount.orientation_wxyz, mount.exclude_root_body);
             },
-            definition.sensor_world,
-            [plant_ptr = plant.get()]() { return plant_ptr->create_image_renderer(); });
+            definition.sensor_world, renderer_factory);
         handle->instance->attach_sensors(std::move(stage), {});
     }
     handle->snapshot->initialize(handle->instance->reset());
@@ -200,12 +221,17 @@ int32_t embedded::register_sensor_implementation(
     });
 }
 
-int32_t hako_robot_runtime_create(const char* manifest_path, HakoRobotRuntime** out)
+int32_t embedded::creation_error(int32_t code, const char* message) noexcept
+{
+    return detail::fail(code, message);
+}
+
+int32_t embedded::create(const char* manifest_path, RuntimeParts parts, HakoRobotRuntime** out) noexcept
 {
     return detail::call([&]() -> int32_t {
         auto& handle = detail::checked_pointer(out, "output handle is required");
         handle = nullptr;
-        handle = create_runtime(manifest_path).release();
+        handle = create_runtime(manifest_path, std::move(parts)).release();
         return HAKO_ROBOT_RUNTIME_OK;
     });
 }

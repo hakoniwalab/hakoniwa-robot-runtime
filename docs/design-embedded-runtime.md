@@ -365,6 +365,15 @@ if (hako_robot_runtime_create("asset-manifest.json", &robot)
 }
 ```
 
+## C++ での構成
+
+Runtime のソースと同じ機能定義で構成側のコードをビルドする。
+`runtime_parts.hpp` の `embedded::create` に `RuntimeParts` を渡すと、
+入力元、制御器、状態の配信先を登録順に追加できる。制御器と配信先は標準の処理に続いて動作する。
+画像描画器の生成関数を指定すると、最初に必要になった時点で一度だけ呼び出し、
+同じ Runtime のセンサで描画器を共有する。空の構成は C API の create と同じ動作になる。
+独自の C 入口を定義する場合は `HAKO_RUNTIME_EMBEDDED_CREATE_SOURCE` をビルド対象から外す。
+
 ## 時間同期
 
 物理ステップの時間と計測時刻は既存の Plant を正本とする。Athrill の device

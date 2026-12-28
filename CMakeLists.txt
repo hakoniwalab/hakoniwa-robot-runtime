@@ -110,6 +110,17 @@ if(PROJECT_IS_TOP_LEVEL)
         target_link_libraries(hako-embedded-runtime-test PRIVATE hakoniwa::robot_runtime)
         add_test(NAME embedded-runtime COMMAND hako-embedded-runtime-test
             "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded/manifest.json")
+        # The composition API is internal to the built library.
+        get_target_property(embedded_sources hakoniwa_robot_runtime SOURCES)
+        add_executable(hako-embedded-parts-test tests/test_embedded_parts.cpp ${embedded_sources})
+        target_compile_features(hako-embedded-parts-test PRIVATE cxx_std_20)
+        foreach(property COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_LIBRARIES BUILD_RPATH)
+            get_target_property(value hakoniwa_robot_runtime ${property})
+            set_property(TARGET hako-embedded-parts-test PROPERTY ${property} "${value}")
+        endforeach()
+        add_test(NAME embedded-parts COMMAND hako-embedded-parts-test
+            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded"
+            "${CMAKE_CURRENT_BINARY_DIR}/parts-camera")
         add_executable(hako-embedded-manifest-test
             tests/test_embedded_manifest.cpp src/factory/manifest_factory_manifest.cpp)
         target_compile_features(hako-embedded-manifest-test PRIVATE cxx_std_20)
