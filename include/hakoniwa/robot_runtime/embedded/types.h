@@ -57,6 +57,8 @@ typedef struct HakoRobotRuntimeActuatorStateV1 {
     double effort_newton_metre;
 } HakoRobotRuntimeActuatorStateV1;
 
+/* World axes. The velocities are those of the pose: of the body origin (not the
+ * center of mass), at the same time after the step. */
 typedef struct HakoRobotRuntimeBodyStateV1 {
     uint64_t sample_time_usec;
     double position_m[3];

@@ -116,6 +116,8 @@ struct MirrorContactState {
 };
 #endif
 
+/** The velocities belong to the pose: those of the body origin, on the world
+ * axes, at simulation_time_usec. */
 struct BodyState {
     std::string body_id;
     Vector3State position;
