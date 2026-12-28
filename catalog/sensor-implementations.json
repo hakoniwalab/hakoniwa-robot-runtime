@@ -4,6 +4,9 @@
   "implementations": {
     "hakoniwa": {
       "sensors": {
+        "touch": {
+          "keys": ["update_rate", "measure", "threshold"]
+        },
         "force_torque": {
           "keys": [
             "update_rate", "range", "overload", "delay", "lowpass_cutoff_hz",
