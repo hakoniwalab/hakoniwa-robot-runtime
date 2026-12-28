@@ -131,7 +131,7 @@ public:
         std::string state_id;
         int joint_id {-1};
         int qpos_address {-1};
-        int body_id {-1};
+        int qvel_address {-1};
     };
 
     struct PersonVehicleBinding {
@@ -318,7 +318,7 @@ public:
                     config.state_id,
                     joint_id,
                     model->jnt_qposadr[joint_id],
-                    model->jnt_bodyid[joint_id],
+                    model->jnt_dofadr[joint_id],
                 });
             }
         }
@@ -1168,17 +1168,20 @@ public:
         state.bodies.reserve(body_bindings.size());
         for (const auto& binding : body_bindings) {
             const int qpos = binding.qpos_address;
-            mjtNum velocity[6] {};
-            mj_objectVelocity(
-                world->getModel(), data, mjOBJ_BODY,
-                binding.body_id, velocity, 0);
+            // qvel belongs to the same time as qpos. mj_objectVelocity would
+            // give the center of mass velocity before the last mj_step: cvel
+            // is not updated by the integration.
+            const mjtNum* linear = data->qvel + binding.qvel_address;
+            const mjtNum* local_angular = linear + 3;
+            mjtNum angular[3] {};
+            mju_rotVecQuat(angular, local_angular, data->qpos + qpos + 3);
             state.bodies.push_back({
                 binding.state_id,
                 {data->qpos[qpos], data->qpos[qpos + 1], data->qpos[qpos + 2]},
                 {data->qpos[qpos + 4], data->qpos[qpos + 5],
                     data->qpos[qpos + 6], data->qpos[qpos + 3]},
-                {velocity[3], velocity[4], velocity[5]},
-                {velocity[0], velocity[1], velocity[2]},
+                {linear[0], linear[1], linear[2]},
+                {angular[0], angular[1], angular[2]},
                 sample_time_usec,
             });
         }
@@ -1249,6 +1252,12 @@ public:
         return euler;
     }
 
+    // Contacts, center of mass positions (xipos) and velocities (cvel) are all
+    // those before the last mj_step, so a contact record is consistent in
+    // itself and has the speed before the contact force acted. Do not replace
+    // the velocities by qvel, which is after the step.
+    // Exception: during a person's ride, step() calls mj_forward after mj_step.
+    // The record is then all after the step, with the speed after the force.
     void append_mirror_contacts(runtime::RobotState& state) const
     {
         const auto* model = world->getModel();

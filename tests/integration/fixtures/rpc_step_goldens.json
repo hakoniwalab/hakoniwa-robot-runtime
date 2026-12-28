@@ -3,7 +3,7 @@
     "uname_sm": "Darwin arm64",
     "os_release": "macOS 27.2.1 (26B131)",
     "compiler": "AppleClang 21.0.0.21000401",
-    "capture": "Stage K macOS runs verified against the existing RPC references on 2026-11-26"
+    "capture": "Stage K macOS runs verified against the existing RPC references on 2026-11-26; vehicle records captured again on 2026-12-28 for the velocity of the body origin after the step"
   },
   "_tolerance": {
     "absolute": 1e-09,
@@ -34,7 +34,7 @@
   "urban-single": {
     "state-Car-1.bin": {
       "bytes": 8960,
-      "sha256": "535609aa366068d4a8eae7c6f6cad8ab503c99abf6ea5a4331781ddd3a0319c5",
+      "sha256": "1513add1a800410f898af8335d3c2ff1cc7c1d5287fb45bb4ff2efaa89e71f7e",
       "payload": "rpc_step_payloads/urban-single/state-Car-1.bin.gz",
       "format": "ackermann-state"
     }
@@ -42,13 +42,13 @@
   "urban-two": {
     "state-Car-1.bin": {
       "bytes": 8960,
-      "sha256": "b943922d877dc0d0caa8cb300907027e8e4fe3e0272f993a242600596f9e96a5",
+      "sha256": "4289a04f48b8e292d606a9e6cdafb2714862000a5d5abfd11f085668ef7ec8d1",
       "payload": "rpc_step_payloads/urban-two/state-Car-1.bin.gz",
       "format": "ackermann-state"
     },
     "state-Car-2.bin": {
       "bytes": 8960,
-      "sha256": "c625dc37144faa74b25ca766a2d22437f910d3830bd9059a67bd152932cd2e53",
+      "sha256": "5c76dc788c84fe991e3ccda4d94ae06f52615d2b733b21f8aec02b660c279c26",
       "payload": "rpc_step_payloads/urban-two/state-Car-2.bin.gz",
       "format": "ackermann-state"
     }
@@ -56,13 +56,13 @@
   "urban-mixed": {
     "Car-1.bin": {
       "bytes": 10240,
-      "sha256": "062697208762ea21e3a6f87de2936bd9ab788e1eb336fe60e7610ef26d686e66",
+      "sha256": "21d7ed63e1c39e02e731a3e5614be2f14d625103977cb9dec4c042c6db4bb672",
       "payload": "rpc_step_payloads/urban-mixed/Car-1.bin.gz",
       "format": "ackermann-body"
     },
     "Car-2.bin": {
       "bytes": 10240,
-      "sha256": "796fffe2a098269b60feb42d18d5f64e96e4223b8861c1d9fbf2807b48a98eb3",
+      "sha256": "dc1b196271a0fdff0d9dcb33136f37ea4dbda2a46654730dd5b60d94bc262e0a",
       "payload": "rpc_step_payloads/urban-mixed/Car-2.bin.gz",
       "format": "ackermann-body"
     },

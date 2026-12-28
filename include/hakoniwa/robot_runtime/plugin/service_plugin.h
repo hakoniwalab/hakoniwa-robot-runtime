@@ -102,11 +102,13 @@ typedef struct HakoRobotCreateV1 {
 
 /* ---- state ----------------------------------------------------------- */
 
+/* The velocities are those of the pose: of the body origin (not the center of
+ * mass), at the same time after the step. */
 typedef struct HakoBodyStateV1 {
     HakoVector3V1 position; /* m, world axes */
     HakoQuaternionV1 orientation;
-    HakoVector3V1 linear_velocity;  /* m/s */
-    HakoVector3V1 angular_velocity; /* rad/s */
+    HakoVector3V1 linear_velocity;  /* m/s, world axes */
+    HakoVector3V1 angular_velocity; /* rad/s, world axes */
 } HakoBodyStateV1;
 
 typedef struct HakoHumanoidStateV1 {

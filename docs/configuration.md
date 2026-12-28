@@ -716,6 +716,14 @@ JointState output schema は現在 `hakoniwa-mujoco-robots` 側にも既存 sche
 }
 ```
 
+速度（`twist`）は、同じメッセージの位置・姿勢と同じ点、同じ時刻の値です。
+
+- 並進速度は、位置と同じbody原点の速度です（重心の速度ではありません）。
+- 並進速度も角速度も、world-frameの軸で表します。
+- 時刻はPlantのステップの後です。1ステップの位置の変化を時間幅で割った値と一致します。
+
+`AckermannStep` の応答の `twist` と、組み込みRuntimeのbody状態も同じ値です。
+
 PDUは車両種別を持ちません。名前とPDU channelからモデルを選択する責務は
 Three.js等のapplication側に残します。
 
