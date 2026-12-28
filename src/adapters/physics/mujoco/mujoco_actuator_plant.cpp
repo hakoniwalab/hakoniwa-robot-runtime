@@ -1256,6 +1256,8 @@ public:
     // those before the last mj_step, so a contact record is consistent in
     // itself and has the speed before the contact force acted. Do not replace
     // the velocities by qvel, which is after the step.
+    // Exception: during a person's ride, step() calls mj_forward after mj_step.
+    // The record is then all after the step, with the speed after the force.
     void append_mirror_contacts(runtime::RobotState& state) const
     {
         const auto* model = world->getModel();
