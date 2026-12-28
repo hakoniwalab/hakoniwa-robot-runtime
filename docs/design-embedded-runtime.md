@@ -265,6 +265,20 @@ int32_t register_pair(HakoRobotRuntime *robot, WheelBinding *binding,
 Sensor Adapter のヘッダである。MuJoCo Robots の JSON サブモジュールも取得する。
 SDK のバージョンは [MUJOCO_VERSION.txt](../MUJOCO_VERSION.txt) を参照する。
 
+[tools/hako.py](../tools/hako.py) がビルド、試験、インストールをまとめて行う。
+
+```sh
+export MUJOCO_ROOT=/path/to/mujoco-sdk   # ビジネスパックの Workspace の中では不要
+python3 tools/hako.py doctor
+python3 tools/hako.py build
+python3 tools/hako.py test
+python3 tools/hako.py install --install-dir /path/to/install
+```
+
+MuJoCo Robots と Sensor Adapter は、このリポジトリの隣から取る。別の場所のときは
+`HAKONIWA_MUJOCO_ROBOTS_ROOT` と `HAKONIWA_SENSOR_ADAPTER_ROOT` に指定する。
+CMake を直接使うときは次のとおり。
+
 ```sh
 cmake -S . -B build-embedded \
   -DHAKONIWA_MUJOCO_ROBOTS_ROOT=../hakoniwa-mujoco-robots \
