@@ -75,6 +75,8 @@ set(HAKO_RUNTIME_ACTUATOR_PDU_SOURCES
     "${HAKO_RUNTIME_SRC_DIR}/adapters/endpoint/joy_pdu_event_reader.cpp"
 )
 
+set(HAKO_RUNTIME_STATE_PUBLISHERS_SOURCES "${HAKO_RUNTIME_SRC_DIR}/adapters/endpoint/state_publishers.cpp")
+
 # Physics and runner entry points. Tests also compile individual pieces.
 set(HAKO_RUNTIME_MUJOCO_PLANT_SOURCES "${HAKO_RUNTIME_SRC_DIR}/adapters/physics/mujoco/mujoco_actuator_plant.cpp")
 

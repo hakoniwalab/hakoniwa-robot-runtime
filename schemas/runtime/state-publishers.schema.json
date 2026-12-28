@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://hakoniwa.dev/schemas/robot-runtime-state-publishers.schema.json",
+  "title": "Hakoniwa Robot Runtime state publishers",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["endpoint", "update_rate_hz"],
+  "properties": {
+    "endpoint": {"type": "string", "minLength": 1, "pattern": "^[^\\u0000]+$"},
+    "update_rate_hz": {"type": "number", "exclusiveMinimum": 0, "maximum": 1000000},
+    "joint_states": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["robot", "pdu", "joints"],
+        "properties": {
+          "robot": {"$ref": "#/$defs/name"},
+          "pdu": {"$ref": "#/$defs/name"},
+          "joints": {"$ref": "#/$defs/bindings"}
+        }
+      }
+    },
+    "body_poses": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["robot", "pdu", "frame_id", "bodies"],
+        "properties": {
+          "robot": {"$ref": "#/$defs/name"},
+          "pdu": {"$ref": "#/$defs/name"},
+          "frame_id": {"$ref": "#/$defs/name"},
+          "bodies": {"$ref": "#/$defs/bindings"}
+        }
+      }
+    }
+  },
+  "anyOf": [
+    {"required": ["joint_states"], "properties": {"joint_states": {"minItems": 1}}},
+    {"required": ["body_poses"], "properties": {"body_poses": {"minItems": 1}}}
+  ],
+  "$defs": {
+    "name": {"type": "string", "minLength": 1},
+    "bindings": {
+      "type": "object",
+      "minProperties": 1,
+      "propertyNames": {"$ref": "#/$defs/name"},
+      "additionalProperties": {"$ref": "#/$defs/name"}
+    }
+  }
+}

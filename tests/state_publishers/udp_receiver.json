@@ -1,0 +1,1 @@
+{"name": "receiver", "pdu_def_path": "pdu.json", "cache": "cache.json", "comm": "udp_in.json"}

@@ -1,0 +1,1 @@
+{"protocol": "udp", "name": "states", "direction": "out", "remote": {"address": "127.0.0.1", "port": 49317}}

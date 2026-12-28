@@ -374,6 +374,9 @@ Runtime のソースと同じ機能定義で構成側のコードをビルドす
 同じ Runtime のセンサで描画器を共有する。空の構成は C API の create と同じ動作になる。
 独自の C 入口を定義する場合は `HAKO_RUNTIME_EMBEDDED_CREATE_SOURCE` をビルド対象から外す。
 
+関節やボディの状態を Endpoint 経由で配信する場合は、[状態配信の設定](state-publishers.md) に従って
+`load_state_publishers` が返す配信先を `RuntimeParts::publishers` に追加する。
+
 ## 時間同期
 
 物理ステップの時間と計測時刻は既存の Plant を正本とする。Athrill の device
