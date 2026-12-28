@@ -1,0 +1,8 @@
+{
+  "type": "rangefinder",
+  "update_rate": 1000,
+  "radiation_type": "ultrasound",
+  "cone": {"horizontal": 0.2, "vertical": 0.1, "rays": 9},
+  "range": {"min": 0.02, "max": 4},
+  "no_return": "inf"
+}

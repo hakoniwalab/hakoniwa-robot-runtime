@@ -1,0 +1,6 @@
+{
+  "type": "touch",
+  "update_rate": 1000,
+  "measure": "travel",
+  "threshold": {"press": 0.003, "release": 0.001}
+}

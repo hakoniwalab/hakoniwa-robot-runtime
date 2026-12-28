@@ -89,6 +89,7 @@ reset をまたいで利用できる。
 | ActuatorStateV1 | 関節位置・速度・トルク |
 | BodyStateV1 | MultiDOF ボディ状態 |
 | JointSensorV1 | 関節センサ計測 |
+| TouchV1 | 押下状態（`pressed`）と接触力 [N]（`has_force` が 1 のときの `force_n`） |
 | RangeV1 | 距離・計測範囲・分散 |
 | ImuV1 | 角速度・加速度 |
 | ForceTorqueV1 | 力・トルク |

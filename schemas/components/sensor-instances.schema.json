@@ -45,7 +45,7 @@
           "pattern": "^[A-Za-z][A-Za-z0-9_]*$"
         },
         "type": {
-          "enum": ["joint", "force_torque", "imu", "mag", "baro", "gps",
+          "enum": ["joint", "touch", "force_torque", "imu", "mag", "baro", "gps",
                    "rangefinder", "lidar", "depth_camera", "rgb_camera"]
         },
         "implementation": {
@@ -56,6 +56,7 @@
         "mount": {
           "anyOf": [
             {"$ref": "#/$defs/joint_mount"},
+            {"$ref": "#/$defs/touch_mount"},
             {"$ref": "#/$defs/body_mount"},
             {"$ref": "#/$defs/range_mount"}
           ]
@@ -77,11 +78,15 @@
           "then": {"properties": {"mount": {"$ref": "#/$defs/joint_mount"}}}
         },
         {
+          "if": {"properties": {"type": {"const": "touch"}}},
+          "then": {"properties": {"mount": {"$ref": "#/$defs/touch_mount"}}}
+        },
+        {
           "if": {"properties": {"type": {"enum": ["lidar", "rangefinder", "depth_camera"]}}},
           "then": {"properties": {"mount": {"$ref": "#/$defs/range_mount"}}}
         },
         {
-          "if": {"properties": {"type": {"not": {"enum": ["joint", "lidar", "rangefinder", "depth_camera"]}}}},
+          "if": {"properties": {"type": {"not": {"enum": ["joint", "touch", "lidar", "rangefinder", "depth_camera"]}}}},
           "then": {"properties": {"mount": {"$ref": "#/$defs/body_mount"}}}
         }
       ]
@@ -93,6 +98,19 @@
       "required": ["mjcf_joint"],
       "properties": {
         "mjcf_joint": {"type": "string", "minLength": 1}
+      }
+    },
+    "touch_mount": {
+      "description": "Travel from a slide joint with its axis along the push, force from an MJCF touch sensor, or both.",
+      "type": "object",
+      "additionalProperties": false,
+      "anyOf": [
+        {"required": ["mjcf_joint"]},
+        {"required": ["mjcf_touch_sensor"]}
+      ],
+      "properties": {
+        "mjcf_joint": {"type": "string", "minLength": 1},
+        "mjcf_touch_sensor": {"type": "string", "minLength": 1}
       }
     },
     "range_mount": {

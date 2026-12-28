@@ -42,7 +42,7 @@ int main()
         rr::RobotState state;
         const char* names[] = {
             "joint", "rangefinder", "imu", "force_torque", "mag",
-            "baro", "gps", "lidar", "depth_camera", "rgb_camera",
+            "baro", "gps", "lidar", "depth_camera", "rgb_camera", "touch",
         };
         for (const auto* name : names) {
             rr::RuntimeSensorConfig config;
@@ -218,7 +218,25 @@ int main()
         CHECK(read_record<HakoRobotRuntimeRgbImagesV1>(
             ports[9], HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1, state).cameras[1].rgb[2] == 70);
 
-        std::cout << "PASS: all ten standard sensor records and variable-size views\n";
+        static_assert(HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1 == 14);
+        auto& touch = state.sensor_readings[10];
+        HakoRobotRuntimeTouchV1 unsampled_touch {};
+        CHECK(!io::read_io(ports[10], state, &unsampled_touch));
+        touch.has_touch = true;
+        touch.pressed = true;
+        touch.has_force = true;
+        touch.contact_force = 9.81;
+        const auto touch_value = read_record<HakoRobotRuntimeTouchV1>(
+            ports[10], HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1, state);
+        CHECK(touch_value.pressed == 1 && touch_value.has_force == 1 && touch_value.force_n == 9.81);
+        touch.pressed = false;
+        touch.has_force = false;
+        touch.contact_force = 0;
+        const auto released = read_record<HakoRobotRuntimeTouchV1>(
+            ports[10], HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1, state);
+        CHECK(released.pressed == 0 && released.has_force == 0 && released.force_n == 0);
+
+        std::cout << "PASS: all eleven standard sensor records and variable-size views\n";
         return 0;
     } catch (const std::exception& error) {
         std::cerr << error.what() << '\n';

@@ -19,9 +19,9 @@ bool SensorImplementationRegistry::add(
     if (implementation == nullptr) {
         return fail("sensor implementation descriptor is null");
     }
-    if (implementation->version != sa::kSensorAdapterImplementationVersion) {
+    if (!sa::supports_implementation_version(implementation->version)) {
         return fail("sensor implementation descriptor has version "
-            + std::to_string(implementation->version) + ", expected "
+            + std::to_string(implementation->version) + ", supported versions: 1 to "
             + std::to_string(sa::kSensorAdapterImplementationVersion));
     }
     if (implementation->name == nullptr || implementation->name[0] == '\0') {

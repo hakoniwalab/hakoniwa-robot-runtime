@@ -68,8 +68,14 @@
       }
     },
     "reference": {
-      "description": "hakoniwa-sensor-adapter's reference implementation: the true values, no error of any kind (README, Reference implementation)",
+      "description": "hakoniwa-sensor-adapter's reference implementation: true values, errors only where the definition asks for them",
       "sensors": {
+        "touch": {
+          "keys": ["update_rate", "measure", "threshold"]
+        },
+        "rangefinder": {
+          "keys": ["update_rate", "radiation_type", "cone", "range", "no_return", "accuracy"]
+        },
         "lidar": {
           "keys": ["update_rate", "scan_mode", "scan", "range", "no_return"]
         },

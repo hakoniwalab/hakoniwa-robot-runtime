@@ -126,6 +126,23 @@ if(PROJECT_IS_TOP_LEVEL)
             "${HAKO_RUNTIME_INCLUDE_DIR}" "${HAKO_RUNTIME_SRC_DIR}")
         target_link_libraries(hako-embedded-io-types-test PRIVATE Threads::Threads)
         add_test(NAME embedded-io-types COMMAND hako-embedded-io-types-test)
+        add_executable(hako-sensor-registry-test tests/test_sensor_registry.cpp
+            src/runtime/sensor/sensor_registry.cpp)
+        target_compile_features(hako-sensor-registry-test PRIVATE cxx_std_20)
+        target_include_directories(hako-sensor-registry-test PRIVATE
+            "${HAKO_RUNTIME_SRC_DIR}" "${HAKONIWA_SENSOR_ADAPTER_ROOT}/include")
+        add_test(NAME sensor-registry COMMAND hako-sensor-registry-test)
+
+        add_executable(hako-embedded-touch-range-test tests/test_embedded_touch_range.cpp
+            "${HAKONIWA_SENSOR_ADAPTER_ROOT}/src/reference/reference_implementation.cpp")
+        target_compile_features(hako-embedded-touch-range-test PRIVATE cxx_std_20)
+        target_include_directories(hako-embedded-touch-range-test PRIVATE
+            "${HAKONIWA_SENSOR_ADAPTER_ROOT}/include")
+        target_link_libraries(hako-embedded-touch-range-test PRIVATE
+            hakoniwa::robot_runtime nlohmann_json::nlohmann_json)
+        set(touch_range_fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded/touch_range")
+        add_test(NAME embedded-touch-range COMMAND hako-embedded-touch-range-test "${touch_range_fixture}")
+        add_test(NAME embedded-touch-legacy COMMAND hako-embedded-touch-range-test "${touch_range_fixture}" legacy)
         add_subdirectory(tests/embedded_extension)
         add_test(NAME runtime-source-catalog COMMAND
             "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/check_runtime_sources.cmake")

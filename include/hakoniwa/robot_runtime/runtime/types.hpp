@@ -234,7 +234,7 @@ struct GpsFixReading {
 
 struct SensorReading {
     std::string sensor_name;
-    std::string mount_name;          ///< MJCF joint or body the sensor is mounted on
+    std::string mount_name;          ///< MJCF joint, body or touch sensor
     bool has_sample {false};         ///< false until the first sample
     bool updated {false};            ///< a new sample was taken in this step
     std::uint64_t sample_time_usec {0};
@@ -257,6 +257,11 @@ struct SensorReading {
     /// Rangefinders: the latest measured range.
     bool has_range {false};
     RangeReading range;
+    /// Touch sensors: a travel switch reports only the pressed state.
+    bool has_touch {false};
+    bool pressed {false};
+    bool has_force {false};
+    double contact_force {0.0};  ///< [N] when has_force
     /// Magnetometers: the latest measured field [nT], sensor axes.
     bool has_magnetic_field {false};
     std::array<double, 3> magnetic_field_nT {0.0, 0.0, 0.0};

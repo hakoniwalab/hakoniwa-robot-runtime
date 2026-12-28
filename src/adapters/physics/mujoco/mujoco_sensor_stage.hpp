@@ -38,6 +38,11 @@ namespace hakoniwa::robot_runtime::adapters::mujoco {
  * (the acceleration the integrator applied), not mj_forward's explicit one,
  * which differs under implicit integration with strong damping (issue #56).
  *
+ * Touch sensors: travel is the qpos of a slide joint whose axis points in
+ * the direction of the push. Force is the normal force from an MJCF touch
+ * sensor. A mount can supply either or both. Force needs mj_forward after
+ * mj_step, shared with the ray sensors. Travel alone needs no extra call.
+ *
  * Force-torque sensors: mounted on an MJCF body with a position and a
  * roll/pitch/yaw orientation (degrees, R = Rz(yaw) Ry(pitch) Rx(roll)) in the
  * body frame. The truth is the wrench the tool side (that body's subtree)
@@ -111,6 +116,7 @@ public:
 private:
     struct Sensor;
     void step_joint(Sensor& sensor, std::uint64_t local_time_ns);
+    void step_touch(Sensor& sensor, std::uint64_t local_time_ns);
     void step_force_torque(Sensor& sensor, std::uint64_t local_time_ns);
     void step_imu(Sensor& sensor, std::uint64_t local_time_ns);
     void step_lidar(Sensor& sensor, std::uint64_t local_time_ns);
@@ -128,7 +134,7 @@ private:
     mjData* data_;
     // A joint torque needs forces at the state after the step (see step()).
     bool needs_dynamics_ {false};
-    // Rays need the geom poses of the state after the step.
+    // Rays, cameras and touch forces need derived values after the step.
     bool needs_kinematics_ {false};
     std::uint64_t physics_step_usec_;
     runtime::RuntimeSensorWorld world_;

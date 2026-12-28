@@ -124,6 +124,18 @@ bool load_mount(
         return fail(error, owner + ".mount must be an object");
     }
     const auto& mount = sensor.at("mount");
+    if (output.type == "touch") {
+        if (!only_keys(mount, {"mjcf_joint", "mjcf_touch_sensor"}, owner + ".mount", error)) {
+            return false;
+        }
+        if (!mount.contains("mjcf_joint") && !mount.contains("mjcf_touch_sensor")) {
+            return fail(error, owner + ".mount requires mjcf_joint or mjcf_touch_sensor");
+        }
+        return (!mount.contains("mjcf_joint")
+                || required_string(mount, "mjcf_joint", output.mjcf_joint, error, owner + ".mount"))
+            && (!mount.contains("mjcf_touch_sensor")
+                || required_string(mount, "mjcf_touch_sensor", output.mjcf_touch_sensor, error, owner + ".mount"));
+    }
     if (output.type == "joint") {
         if (!only_keys(mount, {"mjcf_joint"}, owner + ".mount (joint sensor)", error)) {
             return false;
@@ -211,7 +223,7 @@ bool load_sensor(
 {
     static const std::regex name_pattern("^[A-Za-z][A-Za-z0-9_]*$");
     static const std::unordered_set<std::string> known_types {
-        "joint", "force_torque", "imu", "mag", "baro", "gps",
+        "joint", "touch", "force_torque", "imu", "mag", "baro", "gps",
         "rangefinder", "lidar", "depth_camera", "rgb_camera"};
 
     const std::string owner = "sensor of component " + output.component_id;
@@ -233,13 +245,6 @@ bool load_sensor(
     }
     if (!known_types.contains(output.type)) {
         return fail(error, named + ": unknown sensor type \"" + output.type + "\"");
-    }
-    if (output.type != "joint" && output.type != "force_torque" && output.type != "imu"
-        && output.type != "lidar" && output.type != "rangefinder"
-        && output.type != "mag" && output.type != "baro" && output.type != "gps"
-        && output.type != "depth_camera" && output.type != "rgb_camera") {
-        return fail(error, named + ": sensor type \"" + output.type
-            + "\" is not supported by this Runtime yet (supported: joint, force_torque, imu, lidar, rangefinder, mag, baro, gps, depth_camera, rgb_camera)");
     }
     if (!sensor.contains("mount") || !load_mount(sensor, output, named, error)) {
         if (!sensor.contains("mount")) {

@@ -1,0 +1,6 @@
+{
+  "type": "touch",
+  "update_rate": 1000,
+  "measure": "force",
+  "threshold": {"press": 1}
+}

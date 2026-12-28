@@ -24,6 +24,9 @@ struct MujocoSensorStage::Sensor {
     int dof_address {-1};
     bool measures_torque {false};
     std::unique_ptr<sa::IJointSensorAdapter> joint_adapter;
+    // Touch sensors share qpos_address for travel.
+    int touch_force_address {-1};
+    std::unique_ptr<sa::ITouchSensorAdapter> touch_adapter;
     // Joint and force-torque sensors: the body whose cfrc_int is read
     int body_id {-1};
     int root_id {-1};
@@ -241,6 +244,53 @@ MujocoSensorStage::MujocoSensorStage(
             sensor->qpos_address = model_->jnt_qposadr[joint_id];
             sensor->dof_address = model_->jnt_dofadr[joint_id];
             sensor->reading.mount_name = config.mjcf_joint;
+        } else if (config.type == "touch") {
+            const auto factory = sa::touch_factory(*implementation);
+            if (factory == nullptr) {
+                throw std::invalid_argument(owner + ": implementation " + config.implementation
+                    + " has no touch sensor adapter");
+            }
+            sa::TouchAdapterSetup setup;
+            setup.config_path = config.definition_path;
+            setup.vehicle_name = config.pdu_robot;
+            setup.sensor_name = config.name;
+            setup.physics_step_ns = physics_step_usec * 1000;
+            setup.has_random_seed = true;
+            setup.random_seed = seed;
+            setup.provides_travel = !config.mjcf_joint.empty();
+            setup.provides_force = !config.mjcf_touch_sensor.empty();
+            if (!setup.provides_travel && !setup.provides_force) {
+                throw std::invalid_argument(owner + ": touch requires mjcf_joint or mjcf_touch_sensor");
+            }
+            if (setup.provides_travel) {
+                const int id = mj_name2id(model_, mjOBJ_JOINT, config.mjcf_joint.c_str());
+                if (id < 0) {
+                    throw std::invalid_argument(owner + ": MJCF joint not found: " + config.mjcf_joint);
+                }
+                if (model_->jnt_type[id] != mjJNT_SLIDE) {
+                    throw std::invalid_argument(owner + ": MJCF joint " + config.mjcf_joint
+                        + " is not a slide joint");
+                }
+                sensor->qpos_address = model_->jnt_qposadr[id];
+            }
+            if (setup.provides_force) {
+                const int id = mj_name2id(model_, mjOBJ_SENSOR, config.mjcf_touch_sensor.c_str());
+                if (id < 0) {
+                    throw std::invalid_argument(owner + ": MJCF sensor not found: " + config.mjcf_touch_sensor);
+                }
+                if (model_->sensor_type[id] != mjSENS_TOUCH) {
+                    throw std::invalid_argument(owner + ": MJCF sensor " + config.mjcf_touch_sensor
+                        + " is not a touch sensor");
+                }
+                sensor->touch_force_address = model_->sensor_adr[id];
+                needs_kinematics_ = true;
+            }
+            sensor->reading.mount_name = setup.provides_travel ? config.mjcf_joint : config.mjcf_touch_sensor;
+            sensor->touch_adapter = factory(setup, error);
+            if (!sensor->touch_adapter) {
+                throw std::invalid_argument(owner + ": cannot create the "
+                    + config.implementation + " touch sensor adapter: " + error);
+            }
         } else if (config.type == "force_torque") {
             const int body_id = mj_name2id(model_, mjOBJ_BODY, config.mjcf_body.c_str());
             if (body_id < 0) {
@@ -622,6 +672,32 @@ void MujocoSensorStage::step_joint(Sensor& sensor, std::uint64_t local_time_ns)
         sensor.reading.velocity = sample.velocity;
         sensor.reading.has_effort = sample.has_effort;
         sensor.reading.effort = sample.effort;
+    }
+}
+
+void MujocoSensorStage::step_touch(Sensor& sensor, std::uint64_t local_time_ns)
+{
+    sa::TouchTruth truth;
+    truth.sim_time_ns = local_time_ns;
+    if (sensor.qpos_address >= 0) {
+        truth.travel = data_->qpos[sensor.qpos_address];
+    }
+    if (sensor.touch_force_address >= 0) {
+        truth.force = data_->sensordata[sensor.touch_force_address];
+    }
+    sa::TouchSample sample;
+    std::string error;
+    if (!sensor.touch_adapter->step(truth, sample, error)) {
+        throw std::runtime_error("sensor " + sensor.name + " failed: " + error);
+    }
+    sensor.reading.updated = sample.updated;
+    if (sample.updated) {
+        sensor.reading.has_sample = true;
+        sensor.reading.has_touch = true;
+        sensor.reading.sample_time_usec = first_step_time_usec_ + sample.sample_time_ns / 1000;
+        sensor.reading.pressed = sample.pressed;
+        sensor.reading.has_force = sample.has_force;
+        sensor.reading.contact_force = sample.force;
     }
 }
 
@@ -1068,7 +1144,7 @@ void MujocoSensorStage::step(runtime::RobotState& state)
         }
         mj_rnePostConstraint(model_, data_);
     } else if (needs_kinematics_) {
-        // Geom poses at the state after the step, for the rays.
+        // Geom poses and touch forces at the state after the step.
         mj_forward(model_, data_);
     }
     if (ray_world_ != nullptr) {
@@ -1084,6 +1160,8 @@ void MujocoSensorStage::step(runtime::RobotState& state)
     for (auto& sensor : sensors_) {
         if (sensor->force_torque) {
             step_force_torque(*sensor, local_time_ns);
+        } else if (sensor->touch_adapter) {
+            step_touch(*sensor, local_time_ns);
         } else if (sensor->imu) {
             step_imu(*sensor, local_time_ns);
         } else if (sensor->lidar) {
@@ -1121,6 +1199,8 @@ void MujocoSensorStage::reset()
         if (sensor->force_torque) {
             reset = sensor->force_torque_adapter->reset(error)
                 && (!sensor->vibration || sensor->vibration->reset(error));
+        } else if (sensor->touch_adapter) {
+            reset = sensor->touch_adapter->reset(error);
         } else if (sensor->imu) {
             reset = sensor->imu_adapter->reset(error);
         } else if (sensor->lidar) {

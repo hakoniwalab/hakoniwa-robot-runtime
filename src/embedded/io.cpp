@@ -45,10 +45,29 @@ HakoRobotRuntimeCommandType command_type(rr::ActuatorCommandType type)
 
 bool read_joint(const HakoRobotRuntimeIo&, const rr::SensorReading& reading, void* output)
 {
-    return copy_record(HakoRobotRuntimeJointSensorV1 {
-        reading.sample_time_usec, reading.position, reading.velocity,
-        reading.effort, static_cast<uint8_t>(reading.has_effort),
-    }, output);
+    // Zero the trailing padding too, so repeated reads have identical bytes.
+    HakoRobotRuntimeJointSensorV1 value;
+    std::memset(&value, 0, sizeof(value));
+    value.sample_time_usec = reading.sample_time_usec;
+    value.position = reading.position;
+    value.velocity = reading.velocity;
+    value.effort = reading.effort;
+    value.has_effort = reading.has_effort;
+    return copy_record(value, output);
+}
+
+bool read_touch(const HakoRobotRuntimeIo&, const rr::SensorReading& reading, void* output)
+{
+    if (!reading.has_touch) {
+        return false;
+    }
+    HakoRobotRuntimeTouchV1 value;
+    std::memset(&value, 0, sizeof(value));
+    value.sample_time_usec = reading.sample_time_usec;
+    value.force_n = reading.contact_force;
+    value.pressed = reading.pressed;
+    value.has_force = reading.has_force;
+    return copy_record(value, output);
 }
 
 bool read_range(const HakoRobotRuntimeIo&, const rr::SensorReading& reading, void* output)
@@ -57,10 +76,16 @@ bool read_range(const HakoRobotRuntimeIo&, const rr::SensorReading& reading, voi
         return false;
     }
     const auto& range = reading.range;
-    return copy_record(HakoRobotRuntimeRangeV1 {
-        reading.sample_time_usec, range.range, range.min_range,
-        range.max_range, range.field_of_view, range.variance, range.radiation_type,
-    }, output);
+    HakoRobotRuntimeRangeV1 value;
+    std::memset(&value, 0, sizeof(value));
+    value.sample_time_usec = reading.sample_time_usec;
+    value.range_m = range.range;
+    value.min_range_m = range.min_range;
+    value.max_range_m = range.max_range;
+    value.field_of_view_rad = range.field_of_view;
+    value.variance_m2 = range.variance;
+    value.radiation_type = range.radiation_type;
+    return copy_record(value, output);
 }
 
 bool read_imu(const HakoRobotRuntimeIo&, const rr::SensorReading& reading, void* output)
@@ -208,6 +233,7 @@ struct SensorType {
 
 constexpr SensorType sensor_types[] = {
     {"joint", HAKO_ROBOT_RUNTIME_TYPE_JOINT_SENSOR_V1, read_joint},
+    {"touch", HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1, read_touch},
     {"rangefinder", HAKO_ROBOT_RUNTIME_TYPE_RANGE_V1, read_range},
     {"imu", HAKO_ROBOT_RUNTIME_TYPE_IMU_V1, read_imu},
     {"force_torque", HAKO_ROBOT_RUNTIME_TYPE_FORCE_TORQUE_V1, read_force_torque},
