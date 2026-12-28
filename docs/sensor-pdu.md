@@ -23,6 +23,7 @@ PDU の型は ROS 2 のメッセージ型と同じです（PDU 登録集にあ�
 | センサ種別（`type`） | Runtime | 取り付け（`mount`） | 真値（ステップの後の状態） | メッセージ型 | 1 つの出力に入るセンサ |
 |---|---|---|---|---|---|
 | `joint` | 使える | 関節 | 関節の角度・角速度（トルクを測る定義なら、関節を通る伝達トルク） | `sensor_msgs/JointState` | 1 つ以上 |
+| `touch` | 使える | 押しボタン・接触面 | 押し込み量 [m]、接触面にかかる法線力の合計 [N]、または両方 | PDU 出力なし | — |
 | `force_torque` | 使える | body | 工具側がロボット側に及ぼす力とトルク | `geometry_msgs/WrenchStamped` | 1 つ |
 | `imu` | 使える | body | 角速度と比力（重力込みの加速度） | `sensor_msgs/Imu` | 1 つ |
 | `lidar`（2D） | 使える | 測距用の body | ワールドのレイの部品で走査した距離 | `sensor_msgs/LaserScan` または `sensor_msgs/PointCloud2` | 1 つ |
@@ -49,6 +50,7 @@ PDU の型は ROS 2 のメッセージ型と同じです（PDU 登録集にあ�
 | 書き方 | 欄 | 使う種別 |
 |---|---|---|
 | 関節 | `mjcf_joint`：1 自由度の関節（hinge か slide） | `joint` |
+| 押しボタン・接触面 | `mjcf_joint`（押し込み方向を正とする slide 関節）、`mjcf_touch_sensor`（MJCF の touch センサ）のどちらか一方または両方 | `touch` |
 | body | `mjcf_body`、`position_m`（body の座標系での位置 [m]）、`orientation_deg`（`roll`・`pitch`・`yaw` [度]、R = Rz(yaw)·Ry(pitch)·Rx(roll)） | `force_torque`、`imu` など |
 | 測距用の body | body と同じ欄に加えて、`exclude_mjcf_body`（省略できる） | `lidar`、`rangefinder` |
 

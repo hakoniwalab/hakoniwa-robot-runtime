@@ -1,0 +1,9 @@
+{
+  "schema_version": 1,
+  "name": "touch_range",
+  "model": "model.xml",
+  "runtime_config": "runtime.json",
+  "components": [
+    {"id": "sensors", "kind": "sensor", "type": "sensor_instances", "config": "sensors.json"}
+  ]
+}

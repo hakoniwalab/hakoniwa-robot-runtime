@@ -21,7 +21,7 @@ namespace hakoniwa::robot_runtime::runtime::sensor {
 class SensorImplementationRegistry {
 public:
     /**
-     * Fails (returns false and sets error) on a null descriptor, another
+     * Fails (returns false and sets error) on a null descriptor, an unsupported
      * descriptor version, an empty name, or a name registered twice.
      */
     [[nodiscard]] bool add(

@@ -33,7 +33,8 @@ enum HakoRobotRuntimeDataTypeId {
     HAKO_ROBOT_RUNTIME_TYPE_GPS_V1 = 10,
     HAKO_ROBOT_RUNTIME_TYPE_LIDAR_V1 = 11,
     HAKO_ROBOT_RUNTIME_TYPE_DEPTH_IMAGE_V1 = 12,
-    HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1 = 13
+    HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1 = 13,
+    HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1 = 14
 };
 
 typedef uint32_t HakoRobotRuntimeCommandType;
@@ -75,6 +76,13 @@ typedef struct HakoRobotRuntimeJointSensorV1 {
     double effort;
     uint8_t has_effort;
 } HakoRobotRuntimeJointSensorV1;
+
+typedef struct HakoRobotRuntimeTouchV1 {
+    uint64_t sample_time_usec;
+    double force_n;
+    uint8_t pressed;
+    uint8_t has_force;
+} HakoRobotRuntimeTouchV1;
 
 typedef struct HakoRobotRuntimeRangeV1 {
     uint64_t sample_time_usec;

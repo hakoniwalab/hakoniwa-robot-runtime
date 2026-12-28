@@ -89,6 +89,7 @@ reset をまたいで利用できる。
 | ActuatorStateV1 | 関節位置・速度・トルク |
 | BodyStateV1 | MultiDOF ボディ状態 |
 | JointSensorV1 | 関節センサ計測 |
+| TouchV1 | 押下状態（`pressed`）と接触力 [N]（`has_force` が 1 のときの `force_n`） |
 | RangeV1 | 距離・計測範囲・分散 |
 | ImuV1 | 角速度・加速度 |
 | ForceTorqueV1 | 力・トルク |
@@ -264,6 +265,20 @@ int32_t register_pair(HakoRobotRuntime *robot, WheelBinding *binding,
 Sensor Adapter のヘッダである。MuJoCo Robots の JSON サブモジュールも取得する。
 SDK のバージョンは [MUJOCO_VERSION.txt](../MUJOCO_VERSION.txt) を参照する。
 
+[tools/hako.py](../tools/hako.py) がビルド、試験、インストールをまとめて行う。
+
+```sh
+export MUJOCO_ROOT=/path/to/mujoco-sdk   # ビジネスパックの Workspace の中では不要
+python3 tools/hako.py doctor
+python3 tools/hako.py build
+python3 tools/hako.py test
+python3 tools/hako.py install --install-dir /path/to/install
+```
+
+MuJoCo Robots と Sensor Adapter は、このリポジトリの隣から取る。別の場所のときは
+`HAKONIWA_MUJOCO_ROBOTS_ROOT` と `HAKONIWA_SENSOR_ADAPTER_ROOT` に指定する。
+CMake を直接使うときは次のとおり。
+
 ```sh
 cmake -S . -B build-embedded \
   -DHAKONIWA_MUJOCO_ROBOTS_ROOT=../hakoniwa-mujoco-robots \
@@ -349,6 +364,15 @@ if (hako_robot_runtime_create("asset-manifest.json", &robot)
     hako_robot_runtime_destroy(robot);
 }
 ```
+
+## C++ での構成
+
+Runtime のソースと同じ機能定義で構成側のコードをビルドする。
+`runtime_parts.hpp` の `embedded::create` に `RuntimeParts` を渡すと、
+入力元、制御器、状態の配信先を登録順に追加できる。制御器と配信先は標準の処理に続いて動作する。
+画像描画器の生成関数を指定すると、最初に必要になった時点で一度だけ呼び出し、
+同じ Runtime のセンサで描画器を共有する。空の構成は C API の create と同じ動作になる。
+独自の C 入口を定義する場合は `HAKO_RUNTIME_EMBEDDED_CREATE_SOURCE` をビルド対象から外す。
 
 ## 時間同期
 

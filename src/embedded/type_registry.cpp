@@ -39,6 +39,8 @@ constexpr StandardType standard_types[] = {
         sizeof(HakoRobotRuntimeDepthImageV1)},
     {HAKO_ROBOT_RUNTIME_TYPE_RGB_IMAGES_V1, "hakoniwa.robot_runtime.RgbImages",
         sizeof(HakoRobotRuntimeRgbImagesV1)},
+    {HAKO_ROBOT_RUNTIME_TYPE_TOUCH_V1, "hakoniwa.robot_runtime.Touch",
+        sizeof(HakoRobotRuntimeTouchV1)},
 };
 
 } // namespace

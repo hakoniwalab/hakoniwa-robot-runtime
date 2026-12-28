@@ -66,6 +66,7 @@ Robot packs and applications use this runtime as their common execution layer.
 - [docs/design.md](docs/design.md) — runtime architecture and responsibility boundaries
 - [docs/design-embedded-runtime.md](docs/design-embedded-runtime.md) — caller-driven shared library, common C I/O and external type/adapter registration
 - [docs/configuration.md](docs/configuration.md) — asset manifest, runtime config, actuators, controllers, state outputs, PDU / endpoint contract
+- [docs/howto-add-robot-event.md](docs/howto-add-robot-event.md) — how to add an event of your own robot (for example a button that drops a box) without changing the Runtime
 - [docs/design-controller-plugin.md](docs/design-controller-plugin.md) — plugins (opt-in): a controller plugin that runs control such as ros2_control inside the Robot Runtime process, stepped in simulation time, and the common C boundary
 - [schemas/README.md](schemas/README.md) — runtime-owned JSON Schemas
 - [docs/sensor-pdu.md](docs/sensor-pdu.md) — sensors (opt-in): sensor types, how to mount them in MJCF, the PDUs sent and their fields

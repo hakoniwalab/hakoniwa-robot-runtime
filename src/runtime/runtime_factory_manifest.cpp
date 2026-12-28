@@ -506,6 +506,9 @@ static bool validate_embedded_components(
                     || type == "joint_velocity_actuator"
                     || type == "joint_torque_actuator"))
             || (kind == "sensor" && type == "sensor_instances")
+#if defined(HAKONIWA_ROBOT_RUNTIME_ENABLE_PLANT_DIRECTIVE) && HAKONIWA_ROBOT_RUNTIME_ENABLE_PLANT_DIRECTIVE
+            || (kind == "controller" && type == "mirror_body")
+#endif
             || (kind == "state_output"
                 && (type == "joint_state" || type == "multi_dof_joint_state"
                     || type == "sensor_output"))) {

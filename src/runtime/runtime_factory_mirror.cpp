@@ -118,8 +118,14 @@ bool load_mirror_definitions(
         mirror.config_path = config_path.string();
 
         json root;
-        if (!read_json(config_path, root, error)
-            || !root.contains("spec") || !root.at("spec").is_object()
+        if (!read_json(config_path, root, error)) {
+            return fail(error, "invalid Mirror body config: " + config_path.string());
+        }
+        if (!context.uses_pdu() && root.contains("input")) {
+            return fail(error, "component " + mirror.component_id
+                + ": embedded Runtime has no PDU input");
+        }
+        if (!root.contains("spec") || !root.at("spec").is_object()
             || (root.contains("input") && !root.at("input").is_object())
             || !root.contains("mjcf_binding")
             || !root.at("mjcf_binding").is_object()) {

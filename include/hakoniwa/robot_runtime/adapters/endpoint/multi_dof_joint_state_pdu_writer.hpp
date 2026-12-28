@@ -1,6 +1,6 @@
 #pragma once
 
-#include "runtime/publisher/multi_dof_joint_state_publisher.hpp"
+#include "hakoniwa/robot_runtime/runtime/publisher/multi_dof_joint_state_publisher.hpp"
 
 #include <memory>
 #include <string>

@@ -1,0 +1,39 @@
+<mujoco>
+  <option timestep="0.001" gravity="0 0 -9.81" integrator="implicitfast"/>
+  <default>
+    <geom solref="0.004 1" solimp="0.99 0.99 0.001"/>
+  </default>
+  <worldbody>
+    <geom type="box" pos="1.5 0 0.3" size="0.05 0.5 0.5"/>
+    <body name="base">
+      <joint name="base_slide" type="slide" axis="1 0 0"/>
+      <geom type="box" size="0.1 0.1 0.05" mass="2"/>
+      <body name="button" pos="0 0 0.06" gravcomp="1">
+        <joint name="travel" type="slide" axis="0 0 -1" stiffness="5000" damping="7"/>
+        <geom type="box" size="0.03 0.03 0.005" mass="0.01"/>
+        <site name="button_surface" type="box" pos="0 0 0.005" size="0.03 0.03 0.002"/>
+      </body>
+    </body>
+    <body pos="0 0 0.086">
+      <joint type="slide" axis="0 0 -1"/>
+      <geom type="box" size="0.02 0.02 0.02" mass="1"/>
+    </body>
+    <body pos="0 1 0">
+      <geom type="box" size="0.1 0.1 0.01"/>
+      <site name="plate_surface" type="box" pos="0 0 0.01" size="0.1 0.1 0.005"/>
+    </body>
+    <body pos="0 1 0.07">
+      <joint type="slide" axis="0 0 -1"/>
+      <geom type="box" size="0.05 0.05 0.05" mass="2"/>
+    </body>
+    <body pos="0 2 0">
+      <joint name="pivot" type="hinge"/>
+      <geom type="box" size="0.01 0.01 0.01"/>
+    </body>
+  </worldbody>
+  <sensor>
+    <jointpos name="position" joint="travel"/>
+    <touch name="button_force" site="button_surface"/>
+    <touch name="plate_force" site="plate_surface"/>
+  </sensor>
+</mujoco>

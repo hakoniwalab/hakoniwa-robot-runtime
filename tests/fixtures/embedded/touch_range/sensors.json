@@ -1,0 +1,19 @@
+{
+  "$schema": "https://hakoniwa.dev/schemas/sensor-instances.schema.json",
+  "schema_version": 1,
+  "sensors": [
+    {"name": "switch", "type": "touch", "implementation": "reference",
+     "mount": {"mjcf_joint": "travel"}, "definition": "travel.json"},
+    {"name": "position", "type": "joint", "implementation": "reference",
+     "mount": {"mjcf_joint": "travel"}, "definition": "joint.json"},
+    {"name": "plate", "type": "touch", "implementation": "reference",
+     "mount": {"mjcf_touch_sensor": "plate_force"}, "definition": "force.json"},
+    {"name": "button", "type": "touch", "implementation": "reference",
+     "mount": {"mjcf_joint": "travel", "mjcf_touch_sensor": "button_force"}, "definition": "force.json"},
+    {"name": "wall", "type": "rangefinder", "implementation": "reference",
+     "mount": {"mjcf_body": "base", "position_m": [0.1, 0, 0.3]}, "definition": "range.json"},
+    {"name": "open", "type": "rangefinder", "implementation": "reference",
+     "mount": {"mjcf_body": "base", "position_m": [-0.1, 0, 0.3], "orientation_deg": {"yaw": 180}},
+     "definition": "range.json"}
+  ]
+}
