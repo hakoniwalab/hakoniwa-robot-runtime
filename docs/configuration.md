@@ -528,6 +528,9 @@ freejointへ反映します。Mirror commandはArbiterを経由しません。
 `pdu_robot` も省略できます。`input` を指定すると、従来どおりPDUで
 pose / velocityを受信します。
 
+embedded Runtimeでは `HAKONIWA_ROBOT_RUNTIME_ENABLE_PLANT_DIRECTIVE` を有効にし、`input` を省略します。
+`RuntimeParts` で渡したcontrollerが `body_motion` を発行してMirrorを移動します。
+
 - `input` を指定した場合、`pose` は必須です。`Twist.linear` をposition、`Twist.angular` を
   XYZ Euler angleとして扱います。
 - `velocity` は任意です。指定時は `frame` に `world` または `body` を

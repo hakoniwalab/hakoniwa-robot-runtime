@@ -113,14 +113,27 @@ if(PROJECT_IS_TOP_LEVEL)
         # The composition API is internal to the built library.
         get_target_property(embedded_sources hakoniwa_robot_runtime SOURCES)
         add_executable(hako-embedded-parts-test tests/test_embedded_parts.cpp ${embedded_sources})
-        target_compile_features(hako-embedded-parts-test PRIVATE cxx_std_20)
-        foreach(property COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_LIBRARIES BUILD_RPATH)
-            get_target_property(value hakoniwa_robot_runtime ${property})
-            set_property(TARGET hako-embedded-parts-test PROPERTY ${property} "${value}")
+        add_executable(hako-embedded-mirror-test tests/test_embedded_mirror.cpp
+            ${embedded_sources} ${HAKO_RUNTIME_PLANT_DIRECTIVE_MANIFEST_SOURCES})
+        foreach(target hako-embedded-parts-test hako-embedded-mirror-test)
+            target_compile_features(${target} PRIVATE cxx_std_20)
+            foreach(property COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_LIBRARIES BUILD_RPATH)
+                get_target_property(value hakoniwa_robot_runtime ${property})
+                set_property(TARGET ${target} PROPERTY ${property} "${value}")
+            endforeach()
         endforeach()
+        set(embedded_fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded")
         add_test(NAME embedded-parts COMMAND hako-embedded-parts-test
-            "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded"
-            "${CMAKE_CURRENT_BINARY_DIR}/parts-camera")
+            "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/parts-camera")
+        target_compile_definitions(hako-embedded-mirror-test PRIVATE ${HAKO_RUNTIME_PLANT_DIRECTIVE_DEFINE}=1)
+        add_test(NAME embedded-mirror COMMAND hako-embedded-mirror-test
+            "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/mirror")
+        add_executable(hako-embedded-mirror-disabled-test tests/test_embedded_mirror.cpp)
+        target_compile_features(hako-embedded-mirror-disabled-test PRIVATE cxx_std_20)
+        target_link_libraries(hako-embedded-mirror-disabled-test PRIVATE
+            hakoniwa::robot_runtime nlohmann_json::nlohmann_json)
+        add_test(NAME embedded-mirror-disabled COMMAND hako-embedded-mirror-disabled-test
+            "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/mirror-disabled")
         add_executable(hako-embedded-manifest-test
             tests/test_embedded_manifest.cpp src/factory/manifest_factory_manifest.cpp)
         target_compile_features(hako-embedded-manifest-test PRIVATE cxx_std_20)
