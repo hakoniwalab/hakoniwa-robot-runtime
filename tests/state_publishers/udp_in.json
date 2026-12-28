@@ -1,0 +1,1 @@
+{"protocol": "udp", "name": "receiver", "direction": "in", "local": {"address": "127.0.0.1", "port": 49317}}

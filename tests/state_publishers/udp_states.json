@@ -1,0 +1,10 @@
+{
+  "endpoint": "udp_sender.json",
+  "update_rate_hz": 50,
+  "body_poses": [
+    {"robot": "arm", "pdu": "pose", "frame_id": "world", "bodies": {"tool": "tip"}}
+  ],
+  "joint_states": [
+    {"robot": "arm", "pdu": "joints", "joints": {"wrist": "motor_b", "base": "motor_a"}}
+  ]
+}
