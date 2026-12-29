@@ -39,6 +39,9 @@ After a refusal on `LOAD` or `LOADED`, destroy the handle.
 
 `mjData` is saved whole, not only `mj_getState`: values computed in the last step can be read before the next one, and
 bodies that sleep are not in that state. Arrays of the arena have their place in it. No pointer is saved.
+MuJoCo does not write all of the arena that it takes, as the indices of a dense Jacobian. Such parts are saved as 0, so
+that equal runs give equal bytes. After a load they are 0 as well. With soft bodies and the `discrete` integrator this
+includes the copies by island (`iacc`, `iefc_force` and so on): read `qacc` and `efc_force` instead.
 
 The fingerprint is over all numbers and arrays of the `mjModel`, with the friction as loaded and without the places of its files.
 The same model in another directory is accepted. Another model is refused on

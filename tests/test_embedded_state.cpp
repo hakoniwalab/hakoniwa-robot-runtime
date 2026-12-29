@@ -3,6 +3,7 @@
 #include "hakoniwa/robot_runtime/embedded/runtime_parts.hpp"
 #include "hakoniwa/robot_runtime/embedded/sensor_implementation.hpp"
 #include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_actuator_plant.hpp"
+#include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp"
 #include "hakoniwa/sensor_adapter/sensor_adapter_implementation.hpp"
 
 #include <mujoco/mujoco.h>
@@ -507,7 +508,13 @@ struct Simulation {
 #undef MJ_D
 #define MJ_M(name) m->name
 #define MJ_D(name) d->name
-#define X(type, name, rows, cols) if (d->name) append_array(result, d->name, (rows) * (cols));
+        namespace state = hakoniwa::robot_runtime::adapters::mujoco::mujoco_state;
+        state::DataSizes sizes;
+#define X(type, name) sizes.name = d->name;
+        MJDATA_SCALAR
+#undef X
+#define X(type, name, rows, cols) \
+    if (d->name) append_array(result, d->name, state::written(*m, sizes, #name, (rows) * (cols)));
         MJDATA_ARENA_POINTERS
 #undef X
 #undef MJ_M

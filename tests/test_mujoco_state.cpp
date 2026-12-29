@@ -139,11 +139,74 @@ void moved()
     fs::remove_all(base);
 }
 
+// MuJoCo does not write all of the arena that it takes. What it leaves there must not be saved.
+void leftovers()
+{
+    constexpr auto xml = R"(<mujoco><option timestep="0.002"/><worldbody><geom type="plane" size="5 5 .1"/>
+        <body name="fixed" pos="3 3 1"><geom size=".1"/></body>
+        <body name="box" pos="0 0 .06"><freejoint/><geom type="box" size=".2 .2 .05"/><site name="a"/></body>
+        <body pos=".1 0 .3"><freejoint/><geom size=".05"/><site name="b"/></body>
+        <body pos="1 0 .5"><joint name="h" axis="0 1 0" frictionloss=".01" range="-5 5" limited="true"/>
+        <geom type="capsule" size=".04" fromto="0 0 0 .4 0 0"/></body></worldbody>
+        <tendon><spatial range="0 .3" limited="true" frictionloss=".02"><site site="a"/><site site="b"/></spatial></tendon>
+        <equality><weld body1="fixed" body2="world"/></equality>
+        <actuator><motor joint="h"/><position joint="h" kp="5" kv=".1"/></actuator></mujoco>)";
+    char error[256] {};
+    mjSpec* spec = mj_parseXMLString(xml, nullptr, error, sizeof(error));
+    CHECK(spec);
+    const Model model(mj_compile(spec, nullptr), mj_deleteModel);
+    mj_deleteSpec(spec);
+    CHECK(model);
+    const auto step = [&](mjData& data, int fill, int count) {
+        for (int i = 0; i < count; ++i) {
+            std::memset(static_cast<char*>(data.arena) + data.parena, fill, data.narena - data.parena);
+            mj_step(model.get(), &data);
+        }
+    };
+    bool roomy = false;
+    for (const int jacobian : {mjJAC_DENSE, mjJAC_SPARSE}) {
+        for (const int solver : {mjSOL_PGS, mjSOL_CG, mjSOL_NEWTON}) {
+            for (const int enable : {0, int(mjENBL_DIAGEXACT), int(mjENBL_IPC)}) {
+                for (const int noslip : {0, 3}) {
+                    if (enable == mjENBL_IPC && solver == mjSOL_PGS) continue;
+                    model->opt.jacobian = jacobian;
+                    model->opt.solver = solver;
+                    model->opt.enableflags = enable;
+                    model->opt.integrator = enable == mjENBL_DIAGEXACT ? mjINT_EULER : mjINT_DISCRETE;
+                    model->opt.noslip_iterations = noslip;
+                    const Data one(mj_makeData(model.get()), mj_deleteData);
+                    const Data two(mj_makeData(model.get()), mj_deleteData);
+                    for (int part = 0; part < 6; ++part) {
+                        step(*one, 0x11, 25);
+                        step(*two, 0x77, 25);
+                        roomy |= one->nJ > one->nefc * model->nv;
+                        CHECK(one->nefc && one->nisland);
+                        Memory memory;
+                        memory.bytes = save(*model, *one);
+                        CHECK(memory.bytes == save(*model, *two));
+                        // What is older than a step is then another in the two as well.
+                        CHECK(run(memory, *model, *one, HAKO_ROBOT_RUNTIME_STATE_LOAD) == 0);
+                    }
+                    Memory memory;
+                    memory.bytes = save(*model, *one);
+                    const Data restored(mj_makeData(model.get()), mj_deleteData);
+                    CHECK(run(memory, *model, *restored, HAKO_ROBOT_RUNTIME_STATE_LOAD) == 0);
+                    step(*one, 0x11, 50);
+                    step(*restored, 0x77, 50);
+                    CHECK(save(*model, *one) == save(*model, *restored));
+                }
+            }
+        }
+    }
+    CHECK(roomy);
+}
+
 } // namespace
 
 int main()
 {
     moved();
+    leftovers();
     const auto model = load("1");
     const auto other = load("1.5");
     mjcb_control = [](const mjModel*, mjData* d) {

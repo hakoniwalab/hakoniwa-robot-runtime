@@ -207,10 +207,43 @@ inline void array_state(const HakoRobotRuntimeStateIo& io, const char*, mjWarnin
     array_state(io, "warning", reinterpret_cast<unsigned char*>(data), count * sizeof(mjWarningStat));
 }
 
+/**
+ * How many of the count elements of an array in the arena MuJoCo writes. It leaves
+ * older bytes in the others and never reads them.
+ */
+inline std::size_t written(const mjModel& model, const DataSizes& sizes, std::string_view name, std::size_t count)
+{
+    if (!mj_isSparse(&model)) {
+        // One block. Rows without any effect have a place in it after the nefc rows.
+        if (name == "efc_J_rownnz" || name == "efc_J_rowadr" || name == "efc_J_rowsuper" || name == "efc_J_colind") {
+            return 0;
+        }
+        if (name == "efc_J") {
+            return std::min<std::size_t>(count, static_cast<std::size_t>(sizes.nefc) * model.nv);
+        }
+    }
+    if (name == "ifrc_smooth" || name == "ifrc_constraint" || name == "iacc_smooth" || name == "iacc"
+        || name == "iefc_force" || name == "iefc_aref" || name == "iefc_state") {
+        // Copies for the primal solvers, when they work on one island at a time. With soft bodies the
+        // discrete integrator can take all islands at once, which the data do not tell.
+        const bool whole = (model.opt.enableflags & mjENBL_IPC)
+            || (model.nflex && model.opt.integrator == mjINT_DISCRETE);
+        return model.opt.solver == mjSOL_PGS || whole ? 0 : count;
+    }
+    // Lists with room for all tendons and actuators.
+    if (name == "efm_tid" || name == "efm_ts" || name == "efm_tk") {
+        return std::min<std::size_t>(count, sizes.nefmT);
+    }
+    if (name == "efm_aid" || name == "efm_as" || name == "efm_ak") {
+        return std::min<std::size_t>(count, sizes.nefmA);
+    }
+    return count;
+}
+
 class Arena {
 public:
-    Arena(const HakoRobotRuntimeStateIo& io, mjData& data, const DataSizes& sizes)
-        : io_(io), base_(static_cast<unsigned char*>(data.arena)), used_(sizes.parena), sizes_(sizes)
+    Arena(const HakoRobotRuntimeStateIo& io, const mjModel& model, mjData& data, const DataSizes& sizes)
+        : io_(io), model_(model), base_(static_cast<unsigned char*>(data.arena)), used_(sizes.parena), sizes_(sizes)
     {
         if (!state::reads(io_)) {
             bytes_.resize(used_);
@@ -245,10 +278,10 @@ public:
         if (io_.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
             field = reinterpret_cast<T*>(base_ + offset);
         } else if (!state::reads(io_) && count) {
-            // Only the live arrays have defined contents. Gaps and padding
-            // can contain pointers from an earlier use of the arena.
+            // Only what was written has defined contents. The rest, gaps and
+            // padding have bytes of an earlier use of the arena: save zeros.
             auto* dest = bytes_.data() + offset;
-            std::memcpy(dest, field, count * sizeof(T));
+            std::memcpy(dest, field, written(model_, sizes_, key, count) * sizeof(T));
             if constexpr (std::is_same_v<T, mjContact>) {
                 constexpr auto end = offsetof(mjContact, efc_address) + sizeof(int);
                 for (std::size_t i = 0; i < count; ++i) {
@@ -266,6 +299,7 @@ public:
 
 private:
     const HakoRobotRuntimeStateIo& io_;
+    const mjModel& model_;
     unsigned char* base_;
     std::size_t used_;
     const DataSizes& sizes_;
@@ -288,11 +322,13 @@ inline void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, 
 #define X(type, name) scalar(io, model, #name, data.name, sizes.name);
     MJDATA_SCALAR
 #undef X
+    // A dense Jacobian also has room for the rows without any effect. The arena limits it.
+    const auto rows = std::int64_t(sizes.nefc) * model.nv;
     if (sizes.ne + std::int64_t(sizes.nf) + sizes.nl > sizes.nefc
         || sizes.nisland > sizes.nidof || sizes.nisland > sizes.nefc
-        || sizes.nJ > std::int64_t(sizes.nefc) * model.nv
+        || (mj_isSparse(&model) ? sizes.nJ > rows : sizes.nJ < rows)
         || sizes.nA > std::int64_t(sizes.nefc) * sizes.nefc
-        || sizes.nY > std::int64_t(sizes.nefc) * model.nv
+        || sizes.nY > rows
         || static_cast<std::size_t>(sizes.ncon) > sizes.parena / sizeof(mjContact)
         || static_cast<std::size_t>(sizes.nefc) > sizes.parena / sizeof(int)) {
         state::refuse(io, "the constraint counts do not fit in the arena");
@@ -304,7 +340,7 @@ inline void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, 
 #define X(type, name, rows, cols) array_state(io, #name, data.name, model.rows * (cols));
     MJDATA_POINTERS
 #undef X
-    Arena arena(io, data, sizes);
+    Arena arena(io, model, data, sizes);
 #undef MJ_M
 #undef MJ_D
 #define MJ_M(name) model.name
