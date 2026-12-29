@@ -285,8 +285,8 @@ inline void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, 
         || sizes.nJ > std::int64_t(sizes.nefc) * model.nv
         || sizes.nA > std::int64_t(sizes.nefc) * sizes.nefc
         || sizes.nY > std::int64_t(sizes.nefc) * model.nv
-        || sizes.ncon > sizes.parena / sizeof(mjContact)
-        || sizes.nefc > sizes.parena / sizeof(int)) {
+        || static_cast<std::size_t>(sizes.ncon) > sizes.parena / sizeof(mjContact)
+        || static_cast<std::size_t>(sizes.nefc) > sizes.parena / sizeof(int)) {
         state::refuse(io, "the constraint counts do not fit in the arena");
         return;
     }

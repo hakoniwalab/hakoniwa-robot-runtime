@@ -51,7 +51,11 @@ typedef struct HakoRobotRuntimeStateIo {
      */
     uint64_t (*value)(void* context, const char* name, HakoRobotRuntimeStateType type,
         void* field, uint64_t most);
-    /* data is NULL on CHECK when there is no place for the bytes now. */
+    /*
+     * ASK, SAVE: gives the bytes. CHECK: only checks that they are there and
+     * leaves data as it is; data is NULL when there is no place for them now.
+     * LOAD: writes the saved bytes to data.
+     */
     void (*bytes)(void* context, const char* name, void* data, uint64_t size);
     /* The part cannot be saved, or the saved values do not fit. */
     void (*refuse)(void* context, const char* reason);
