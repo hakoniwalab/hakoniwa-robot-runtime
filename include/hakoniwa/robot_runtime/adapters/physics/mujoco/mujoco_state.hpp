@@ -1,20 +1,40 @@
 #pragma once
 
-#include "runtime/state/parts.hpp"
+#include "hakoniwa/robot_runtime/runtime/state/stateful_part.hpp"
 
 #include <mujoco/mujoco.h>
 #include <mujoco/mjxmacro.h>
 
 #include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
-namespace hakoniwa::robot_runtime::adapters::mujoco {
-namespace {
+/**
+ * Saving and restoring an mjData (docs/state.md).
+ *
+ * Only headers: a program that runs MuJoCo without the Runtime can use this
+ * as well. In the part of its physics it calls, in this order and with every
+ * mode, supported(), same_model() and data_state(). If one of the first two
+ * returns false, it goes no further.
+ *
+ * Do not call mj_forward after a restore. The values that it computes are
+ * restored too.
+ */
+namespace hakoniwa::robot_runtime::adapters::mujoco::mujoco_state {
 
 namespace state = runtime::state;
+
+/** Who has set the mjcb_... callbacks of this process. */
+enum class Callbacks {
+    None,  /**< Nobody should have: an installed one is refused. */
+    Caller /**< The caller, who saves what they keep. */
+};
 
 class Fingerprint {
 public:
@@ -35,8 +55,8 @@ public:
     std::uint64_t hash {14695981039346656037ULL};
 };
 
-template<class Bindings>
-std::uint64_t fingerprint(const mjModel& model, const Bindings& bindings)
+/** friction: geom_friction as loaded, when the caller changes it during the run. */
+inline std::uint64_t fingerprint(const mjModel& model, const mjtNum* friction = nullptr)
 {
     Fingerprint result;
     const std::string_view version(mj_versionString());
@@ -56,18 +76,10 @@ std::uint64_t fingerprint(const mjModel& model, const Bindings& bindings)
 #undef X
 #undef XVEC
 
-    std::vector<mjtNum> friction(3 * model.ngeom);
-    if (!friction.empty()) {
-        std::copy_n(model.geom_friction, friction.size(), friction.data());
-    }
-    for (const auto& [name, binding] : bindings) {
-        std::copy(binding.original_friction.begin(), binding.original_friction.end(),
-            friction.begin() + 3 * binding.geom_id);
-    }
 #undef MJ_M
 #define MJ_M(name) model.name
 #define X(type, name, rows, cols) \
-    result.add(std::string_view(#name) == "geom_friction" ? static_cast<const void*>(friction.data()) \
+    result.add(friction && std::string_view(#name) == "geom_friction" ? static_cast<const void*>(friction) \
         : static_cast<const void*>(model.name), sizeof(type) * model.rows * (cols));
     MJMODEL_POINTERS
 #undef X
@@ -76,14 +88,16 @@ std::uint64_t fingerprint(const mjModel& model, const Bindings& bindings)
     return result.hash;
 }
 
-bool supported(const HakoRobotRuntimeStateIo& io, const mjModel& model, const mjData& data)
+/** Refuses with every reason why this simulation cannot be saved. */
+inline bool supported(const HakoRobotRuntimeStateIo& io, const mjModel& model, const mjData& data,
+    Callbacks callbacks = Callbacks::None)
 {
     bool ok = true;
     const auto refuse = [&](const std::string& reason) {
         state::refuse(io, reason);
         ok = false;
     };
-#define CALLBACK(name) if (name) refuse(#name " is installed and its state is unknown")
+#define CALLBACK(name) if (callbacks == Callbacks::None && name) refuse(#name " is installed and its state is unknown")
     CALLBACK(mjcb_passive);
     CALLBACK(mjcb_control);
     CALLBACK(mjcb_contactfilter);
@@ -116,7 +130,7 @@ struct DataSizes {
 #undef X
 };
 
-std::uint64_t limit(const mjModel& model, std::string_view name)
+inline std::uint64_t limit(const mjModel& model, std::string_view name)
 {
     const auto arena = static_cast<std::uint64_t>(model.narena);
     if (name == "pstack" || name == "pbase" || name == "nplugin") return 0;
@@ -165,7 +179,7 @@ void array_state(const HakoRobotRuntimeStateIo& io, const char* name, T* data, s
     }
 }
 
-void array_state(const HakoRobotRuntimeStateIo& io, const char* name, mjTimerStat* data, std::size_t count)
+inline void array_state(const HakoRobotRuntimeStateIo& io, const char* name, mjTimerStat* data, std::size_t count)
 {
     for (std::size_t i = 0; i < count; ++i) {
         state::value(io, name, data[i].duration);
@@ -173,13 +187,13 @@ void array_state(const HakoRobotRuntimeStateIo& io, const char* name, mjTimerSta
     }
 }
 
-void array_state(const HakoRobotRuntimeStateIo& io, const char*, mjSolverStat* data, std::size_t count)
+inline void array_state(const HakoRobotRuntimeStateIo& io, const char*, mjSolverStat* data, std::size_t count)
 {
     static_assert(sizeof(mjSolverStat) == 3 * sizeof(mjtNum) + 4 * sizeof(int));
     array_state(io, "solver", reinterpret_cast<unsigned char*>(data), count * sizeof(mjSolverStat));
 }
 
-void array_state(const HakoRobotRuntimeStateIo& io, const char*, mjWarningStat* data, std::size_t count)
+inline void array_state(const HakoRobotRuntimeStateIo& io, const char*, mjWarningStat* data, std::size_t count)
 {
     static_assert(sizeof(mjWarningStat) == 2 * sizeof(int));
     array_state(io, "warning", reinterpret_cast<unsigned char*>(data), count * sizeof(mjWarningStat));
@@ -250,7 +264,17 @@ private:
     std::vector<unsigned char> bytes_;
 };
 
-void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, mjData& data)
+/** False: the saved values are of another model, MuJoCo or size of the arena. */
+inline bool same_model(const HakoRobotRuntimeStateIo& io, const mjModel& model, const mjData& data,
+    const mjtNum* friction = nullptr)
+{
+    return state::matches(io, "nbuffer", static_cast<std::uint64_t>(data.nbuffer))
+        && state::matches(io, "narena", static_cast<std::uint64_t>(data.narena))
+        && state::matches(io, "model", fingerprint(model, friction));
+}
+
+/** Everything in data, between two steps. */
+inline void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, mjData& data)
 {
     DataSizes sizes;
 #define X(type, name) scalar(io, model, #name, data.name, sizes.name);
@@ -287,5 +311,4 @@ void data_state(const HakoRobotRuntimeStateIo& io, const mjModel& model, mjData&
     arena.transfer();
 }
 
-} // namespace
-} // namespace hakoniwa::robot_runtime::adapters::mujoco
+} // namespace hakoniwa::robot_runtime::adapters::mujoco::mujoco_state

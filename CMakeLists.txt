@@ -100,6 +100,10 @@ install(FILES
     include/hakoniwa/robot_runtime/embedded/state.h
     include/hakoniwa/robot_runtime/embedded/sensor_implementation.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/embedded)
+install(FILES include/hakoniwa/robot_runtime/runtime/state/stateful_part.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/runtime/state)
+install(FILES include/hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/adapters/physics/mujoco)
 install(EXPORT hakoniwa_robot_runtime_targets
     FILE hakoniwa_robot_runtime-config.cmake
     NAMESPACE hakoniwa::
@@ -132,6 +136,15 @@ if(PROJECT_IS_TOP_LEVEL)
         target_compile_definitions(hako-embedded-state-test PRIVATE ${HAKO_RUNTIME_PLANT_DIRECTIVE_DEFINE}=1)
         add_test(NAME embedded-state COMMAND hako-embedded-state-test
             "${CMAKE_CURRENT_BINARY_DIR}/embedded-state")
+        # The headers alone, as a program without the Runtime uses them.
+        add_executable(hako-mujoco-state-test tests/test_mujoco_state.cpp)
+        target_compile_features(hako-mujoco-state-test PRIVATE cxx_std_20)
+        target_include_directories(hako-mujoco-state-test PRIVATE include)
+        foreach(property LINK_LIBRARIES BUILD_RPATH)
+            get_target_property(value hakoniwa_robot_runtime ${property})
+            set_property(TARGET hako-mujoco-state-test PROPERTY ${property} "${value}")
+        endforeach()
+        add_test(NAME mujoco-state COMMAND hako-mujoco-state-test)
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
         set(state_target hako-embedded-state-test)
         set(state_flags "${CMAKE_CXX_FLAGS} -std=c++20")

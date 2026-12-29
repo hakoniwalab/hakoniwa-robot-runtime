@@ -43,17 +43,6 @@ inline void part(const HakoRobotRuntimeStateParts& parts, const char* kind, cons
         [&](const auto& io) { object->state(io); }, [&] { object->state_loaded(); });
 }
 
-template<class T>
-bool matches(const HakoRobotRuntimeStateIo& io, const char* name, T expected)
-{
-    auto field = expected;
-    if (value(io, name, field, expected) != static_cast<std::uint64_t>(expected)) {
-        refuse(io, std::string(name) + " does not match this Runtime");
-        return false;
-    }
-    return true;
-}
-
 template<class T, class Visit>
 void optional(const HakoRobotRuntimeStateIo& io, const char* name, std::optional<T>& field, Visit visit)
 {

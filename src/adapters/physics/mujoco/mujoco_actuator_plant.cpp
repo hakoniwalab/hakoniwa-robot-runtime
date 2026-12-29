@@ -11,7 +11,8 @@
 #error "A sensor build needs HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER for the world's image renderer"
 #endif
 #include "physics/physics_impl.hpp"
-#include "adapters/physics/mujoco/mujoco_state.hpp"
+#include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp"
+#include "runtime/state/parts.hpp"
 
 #include <mujoco/mujoco.h>
 
@@ -30,6 +31,8 @@
 #include <vector>
 
 namespace hakoniwa::robot_runtime::adapters::mujoco {
+
+namespace state = runtime::state;
 namespace {
 
 int require_named_id(
@@ -1555,7 +1558,7 @@ void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
 {
     auto& m = *model();
     auto& d = *data();
-    bool ok = supported(io, m, d);
+    bool ok = mujoco_state::supported(io, m, d);
     for (const auto& person : impl_->person_names) {
         state::refuse(io, "person " + person + " has motion state");
         ok = false;
@@ -1575,9 +1578,12 @@ void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
         state::refuse(io, "the model and data have different arena sizes");
         return;
     }
-    if (!state::matches(io, "nbuffer", static_cast<std::uint64_t>(d.nbuffer))
-        || !state::matches(io, "narena", static_cast<std::uint64_t>(d.narena))
-        || !state::matches(io, "model", fingerprint(m, impl_->geom_friction_binding_by_name))) {
+    std::vector<mjtNum> friction(m.geom_friction, m.geom_friction + 3 * m.ngeom);
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        std::copy(binding.original_friction.begin(), binding.original_friction.end(),
+            friction.begin() + 3 * binding.geom_id);
+    }
+    if (!mujoco_state::same_model(io, m, d, friction.data())) {
         return;
     }
     std::vector<std::string> names;
@@ -1597,7 +1603,7 @@ void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
             binding.restored_friction = sliding;
         }
     }
-    data_state(io, m, d);
+    mujoco_state::data_state(io, m, d);
 }
 
 void MujocoActuatorPlant::state_loaded()

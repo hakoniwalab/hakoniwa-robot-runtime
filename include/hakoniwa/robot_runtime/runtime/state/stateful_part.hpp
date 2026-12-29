@@ -131,5 +131,17 @@ inline std::string text(
     return content;
 }
 
+/** Saves a number that must be the same when restoring. False: it was refused. */
+template<class T>
+bool matches(const HakoRobotRuntimeStateIo& io, const char* name, T expected)
+{
+    auto field = expected;
+    if (value(io, name, field, expected) != static_cast<std::uint64_t>(expected)) {
+        refuse(io, std::string(name) + " does not match");
+        return false;
+    }
+    return true;
+}
+
 } // namespace state
 } // namespace hakoniwa::robot_runtime::runtime

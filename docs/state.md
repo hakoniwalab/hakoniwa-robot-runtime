@@ -41,6 +41,10 @@ bodies that sleep are not in that state. Arrays of the arena have their place in
 The fingerprint is over all numbers and arrays of the `mjModel`, with the friction as loaded. Another model is refused on
 `CHECK`, and so is a model that somebody has changed during the run in any other way.
 
+A program that runs MuJoCo without the Runtime can save its `mjData` in the same way, with the header
+`hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp`. It needs no library. One that has set an `mjcb_...`
+callback itself says so with `Callbacks::Caller`, and saves what the callback keeps.
+
 ## Your own parts
 
 A command source, controller or publisher that keeps anything also implements `IStatefulPart`:
