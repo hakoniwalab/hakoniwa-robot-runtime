@@ -2,6 +2,7 @@
 #define HAKONIWA_ROBOT_RUNTIME_EMBEDDED_IO_EXTENSION_H
 
 #include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include "hakoniwa/robot_runtime/embedded/state.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -90,6 +91,22 @@ typedef struct HakoRobotRuntimeIoAdapterV1 {
     HakoRobotRuntimeIoResetFnV1 reset; /* optional */
     HakoRobotRuntimeIoReleaseFnV1 release; /* optional */
 } HakoRobotRuntimeIoAdapterV1;
+
+/*
+ * Optional state of an adapter, for hako_robot_runtime_state. Pass &v2.v1 to
+ * hako_robot_runtime_register_io with sizeof(HakoRobotRuntimeIoAdapterV2).
+ * The payload that the Runtime retains for a write port is saved by the Runtime.
+ * An adapter registered as V1, or without state_type, is refused by name when
+ * the Runtime is to be saved. state_version 0 says that it has no state; state
+ * may then be NULL. state_loaded is optional.
+ */
+typedef struct HakoRobotRuntimeIoAdapterV2 {
+    HakoRobotRuntimeIoAdapterV1 v1;
+    const char* state_type; /* copied */
+    uint32_t state_version;
+    void (*state)(void* context, const HakoRobotRuntimeStateIo* io);
+    void (*state_loaded)(void* context);
+} HakoRobotRuntimeIoAdapterV2;
 
 /*
  * Register a port on an existing Runtime. Type registration is independent
