@@ -82,6 +82,7 @@ class MujocoSensorStage final : public runtime::ISensorStage, public runtime::IS
 public:
     const char* state_type() const noexcept override { return "mujoco/sensors"; }
     std::uint32_t state_version() const noexcept override { return 1; }
+    void settings(const HakoRobotRuntimeSettings& out) const override;
     void state(const HakoRobotRuntimeStateIo& io) override;
     void sensor_parts(const HakoRobotRuntimeStateParts& parts);
     void restore_readings(runtime::RobotState& snapshot) const;
@@ -157,6 +158,7 @@ private:
     // sensor; null when the world casts rays itself. Declared before the
     // sensors so that their casters go first.
     std::unique_ptr<::hakoniwa::sensor_adapter::IRayCastWorld> ray_world_;
+    std::string ray_provider_ {"world"};
     bool ray_world_tried_ {false};
     std::vector<std::unique_ptr<Sensor>> sensors_;
 };

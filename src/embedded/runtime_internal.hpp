@@ -28,6 +28,7 @@ class DirectController final : public runtime::IController {
 public:
     explicit DirectController(const runtime::RuntimeDefinition& definition);
     void set(size_t index, double value);
+    void settings(const HakoRobotRuntimeSettings& out) const;
     void state(const HakoRobotRuntimeStateIo& io);
 
     std::string_view id() const noexcept override { return "embedded-actuators"; }

@@ -129,6 +129,7 @@ public:
         int qpos_address {-1};
         int qvel_address {-1};
         int actuator_id {-1};
+        int joint_id {-1};
     };
 
     struct BodyBinding {
@@ -293,6 +294,7 @@ public:
                 mjOBJ_JOINT,
                 config.joint_name,
                 "joint");
+            binding.joint_id = joint_id;
             binding.qpos_address = model->jnt_qposadr[joint_id];
             binding.qvel_address = model->jnt_dofadr[joint_id];
             binding.actuator_id = require_named_id(
@@ -1552,6 +1554,51 @@ std::uint64_t MujocoActuatorPlant::delta_time_usec() const noexcept
 runtime::RobotState MujocoActuatorPlant::read_state() const
 {
     return impl_->state();
+}
+
+void MujocoActuatorPlant::settings(const HakoRobotRuntimeSettings& out) const
+{
+    out.count(out.context, "actuators", impl_->bindings.size());
+    for (std::size_t i = 0; i < impl_->bindings.size(); ++i) {
+        const auto& binding = impl_->bindings[i];
+        const auto prefix = "actuators." + std::to_string(i);
+        state::setting(out, (prefix + ".id").c_str(), binding.config.component_id);
+        state::setting(out, (prefix + ".actuator_id").c_str(), binding.actuator_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), binding.joint_id);
+        state::setting(out, (prefix + ".command_type").c_str(), binding.config.command_type);
+        state::setting(out, (prefix + ".minimum").c_str(), binding.config.limits.minimum);
+        state::setting(out, (prefix + ".maximum").c_str(), binding.config.limits.maximum);
+    }
+    out.count(out.context, "bodies", impl_->body_bindings.size());
+    for (std::size_t i = 0; i < impl_->body_bindings.size(); ++i) {
+        const auto& body = impl_->body_bindings[i];
+        const auto prefix = "bodies." + std::to_string(i);
+        state::setting(out, (prefix + ".state_id").c_str(), body.state_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), body.joint_id);
+    }
+    out.count(out.context, "mirrors", impl_->mirror_bindings.size());
+    for (std::size_t i = 0; i < impl_->mirror_bindings.size(); ++i) {
+        const auto& mirror = impl_->mirror_bindings[i];
+        const auto prefix = "mirrors." + std::to_string(i);
+        state::setting(out, (prefix + ".id").c_str(), mirror.mirror_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), mirror.joint_id);
+        out.count(out.context, (prefix + ".contacts").c_str(), mirror.contact_bodies.size());
+        for (std::size_t j = 0; j < mirror.contact_bodies.size(); ++j) {
+            const auto& contact = mirror.contact_bodies[j];
+            const auto key = prefix + ".contacts." + std::to_string(j);
+            state::setting(out, (key + ".id").c_str(), contact.body_id);
+            state::setting(out, (key + ".body_id").c_str(), contact.root_body_id);
+        }
+    }
+    std::vector<int> geoms;
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        geoms.push_back(binding.geom_id);
+    }
+    std::sort(geoms.begin(), geoms.end());
+    out.count(out.context, "friction", geoms.size());
+    for (std::size_t i = 0; i < geoms.size(); ++i) {
+        state::setting(out, ("friction." + std::to_string(i)).c_str(), geoms[i]);
+    }
 }
 
 void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)

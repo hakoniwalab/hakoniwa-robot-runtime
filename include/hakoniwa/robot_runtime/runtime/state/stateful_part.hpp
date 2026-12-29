@@ -3,7 +3,9 @@
 #include "hakoniwa/robot_runtime/embedded/state.h"
 
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <type_traits>
 #include <vector>
 
@@ -20,6 +22,8 @@ class IStatefulPart {
 public:
     virtual ~IStatefulPart() = default;
 
+    /** Current inputs a later step can depend on, in a fixed order. */
+    virtual void settings(const HakoRobotRuntimeSettings& out) const = 0;
     /** Names the class and its values. */
     [[nodiscard]] virtual const char* state_type() const noexcept = 0;
     /** Goes up with every change of what state() does. 0: the part has no state. */
@@ -44,6 +48,27 @@ public:
 };
 
 namespace state {
+
+template<class T>
+void setting(const HakoRobotRuntimeSettings& out, const char* name, const T& value)
+{
+    if constexpr (std::is_integral_v<T> || std::is_enum_v<T>) {
+        out.integer(out.context, name, static_cast<std::int64_t>(value));
+    } else if constexpr (std::is_floating_point_v<T>) {
+        out.real(out.context, name, value);
+    } else {
+        const std::string_view text(value);
+        out.text(out.context, name, text.data(), text.size());
+    }
+}
+
+/** An optional gives name.present first, then name with the value or T{}. */
+template<class T>
+void setting(const HakoRobotRuntimeSettings& out, const char* name, const std::optional<T>& value)
+{
+    setting(out, (std::string(name) + ".present").c_str(), value.has_value());
+    setting(out, name, value.value_or(T{}));
+}
 
 inline bool reads(const HakoRobotRuntimeStateIo& io) noexcept
 {

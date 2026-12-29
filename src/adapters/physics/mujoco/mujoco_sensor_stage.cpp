@@ -20,6 +20,10 @@ namespace sa = ::hakoniwa::sensor_adapter;
 struct MujocoSensorStage::Sensor {
     std::string name;
     std::string implementation;
+    std::string type;
+    std::array<double, 3> orientation_deg {};
+    int touch_id {-1};
+    int exclude_body_id {-1};
     sa::ISensorState* adapter_state {};
     sa::ISensorState* vibration_state {};
     bool force_torque {false};
@@ -212,6 +216,8 @@ MujocoSensorStage::MujocoSensorStage(
         }
         auto sensor = std::make_unique<Sensor>();
         sensor->name = config.name;
+        sensor->type = config.type;
+        sensor->orientation_deg = config.orientation_deg;
         sensor->reading.sensor_name = config.name;
         std::string error;
 
@@ -276,6 +282,7 @@ MujocoSensorStage::MujocoSensorStage(
                     throw std::invalid_argument(owner + ": MJCF joint " + config.mjcf_joint
                         + " is not a slide joint");
                 }
+                sensor->joint_id = id;
                 sensor->qpos_address = model_->jnt_qposadr[id];
             }
             if (setup.provides_force) {
@@ -287,6 +294,7 @@ MujocoSensorStage::MujocoSensorStage(
                     throw std::invalid_argument(owner + ": MJCF sensor " + config.mjcf_touch_sensor
                         + " is not a touch sensor");
                 }
+                sensor->touch_id = id;
                 sensor->touch_force_address = model_->sensor_adr[id];
                 needs_kinematics_ = true;
             }
@@ -509,8 +517,9 @@ MujocoSensorStage::MujocoSensorStage(
                 throw std::invalid_argument(owner
                     + ": a range sensor is mounted on a body (its housing), not on the world");
             }
-            if (!config.exclude_mjcf_body.empty()
-                && mj_name2id(model_, mjOBJ_BODY, config.exclude_mjcf_body.c_str()) <= 0) {
+            sensor->exclude_body_id = config.exclude_mjcf_body.empty() ? body_id
+                : mj_name2id(model_, mjOBJ_BODY, config.exclude_mjcf_body.c_str());
+            if (sensor->exclude_body_id <= 0) {
                 throw std::invalid_argument(owner + ": MJCF body to exclude not found: "
                     + config.exclude_mjcf_body);
             }
@@ -538,6 +547,7 @@ MujocoSensorStage::MujocoSensorStage(
                                   << " refused this world, the world casts rays itself: " << world_error
                                   << std::endl;
                     } else {
+                        ray_provider_ = provider->name;
                         std::cerr << "[INFO] rays are cast by the ray caster provider " << provider->name
                                   << std::endl;
                     }
@@ -1420,6 +1430,42 @@ void reading_state(const HakoRobotRuntimeStateIo& io, runtime::SensorReading& re
 
 } // namespace
 
+void MujocoSensorStage::settings(const HakoRobotRuntimeSettings& out) const
+{
+    state::setting(out, "world.has_origin", world_.has_origin);
+    state::setting(out, "world.latitude_deg", world_.latitude_deg);
+    state::setting(out, "world.longitude_deg", world_.longitude_deg);
+    state::setting(out, "world.altitude_m", world_.altitude_m);
+    state::setting(out, "world.has_magnetic_field", world_.has_magnetic_field);
+    state::setting(out, "world.magnetic_intensity_nT", world_.magnetic_intensity_nT);
+    state::setting(out, "world.magnetic_declination_deg", world_.magnetic_declination_deg);
+    state::setting(out, "world.magnetic_inclination_deg", world_.magnetic_inclination_deg);
+    state::setting(out, "world.sea_level_pressure_pa", world_.sea_level_pressure_pa);
+    state::setting(out, "world.sea_level_temperature_c", world_.sea_level_temperature_c);
+    state::setting(out, "ray_provider", ray_provider_);
+    out.count(out.context, "sensors", sensors_.size());
+    for (std::size_t i = 0; i < sensors_.size(); ++i) {
+        const auto& sensor = *sensors_[i];
+        const auto prefix = "sensors." + std::to_string(i);
+        state::setting(out, (prefix + ".type").c_str(), sensor.type);
+        state::setting(out, (prefix + ".implementation").c_str(), sensor.implementation);
+        state::setting(out, (prefix + ".body_id").c_str(), sensor.body_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), sensor.joint_id);
+        state::setting(out, (prefix + ".touch_id").c_str(), sensor.touch_id);
+        state::setting(out, (prefix + ".exclude_body_id").c_str(), sensor.exclude_body_id);
+        state::setting(out, (prefix + ".measures_torque").c_str(), sensor.measures_torque);
+        for (std::size_t j = 0; j < 3; ++j) {
+            state::setting(out, (prefix + ".position_m." + std::to_string(j)).c_str(), sensor.mount_position[j]);
+            state::setting(out, (prefix + ".orientation_deg." + std::to_string(j)).c_str(), sensor.orientation_deg[j]);
+        }
+        const auto joints = prefix + ".vibration_joints";
+        out.count(out.context, joints.c_str(), sensor.vibration_joint_ids.size());
+        for (std::size_t j = 0; j < sensor.vibration_joint_ids.size(); ++j) {
+            state::setting(out, (joints + "." + std::to_string(j)).c_str(), sensor.vibration_joint_ids[j]);
+        }
+    }
+}
+
 void MujocoSensorStage::state(const HakoRobotRuntimeStateIo& io)
 {
     if (!state::matches(io, "sensors", sensors_.size())) {
@@ -1454,6 +1500,10 @@ void MujocoSensorStage::sensor_parts(const HakoRobotRuntimeStateParts& parts)
                 parts.refuse(parts.context, "sensor", name.c_str(), reason.c_str());
                 return;
             }
+            state::settings(parts, "sensor", name.c_str(), [&](const auto& out) {
+                runtime::SensorSettings adapter(out);
+                object->settings(adapter);
+            });
             state::part(parts, "sensor", name.c_str(), info.type, info.version,
                 [&](const auto& io) {
                     runtime::SensorStateIo adapter(io);

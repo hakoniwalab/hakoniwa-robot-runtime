@@ -28,6 +28,7 @@ class MujocoActuatorPlant final : public runtime::IActuatorPlant, public runtime
 public:
     const char* state_type() const noexcept override { return "mujoco/physics"; }
     std::uint32_t state_version() const noexcept override { return 1; }
+    void settings(const HakoRobotRuntimeSettings& out) const override;
     void state(const HakoRobotRuntimeStateIo& io) override;
     void state_loaded() override;
 

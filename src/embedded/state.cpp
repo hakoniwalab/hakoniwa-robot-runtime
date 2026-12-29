@@ -42,10 +42,17 @@ void port_state(const HakoRobotRuntimeStateIo& io, HakoRobotRuntimeIo& port)
 void adapter_state(const HakoRobotRuntimeStateParts& parts, HakoRobotRuntimeIo& port)
 {
     const auto name = std::to_string(port.kind) + "/" + port.name;
+    if (!port.settings && !port.state_type.empty()) {
+        parts.refuse(parts.context, "port", name.c_str(), "it does not say its settings");
+        return;
+    }
     if (port.state_type.empty() || (port.state_version && !port.state)) {
         parts.refuse(parts.context, "port", name.c_str(), "it does not say what it keeps");
         return;
     }
+    state::settings(parts, "port", name.c_str(), [&](const auto& out) {
+        port.settings(port.adapter.context, &out);
+    });
     state::part(parts, "port", name.c_str(), port.state_type.c_str(), port.state_version,
         [&](const auto& io) { port.state(port.adapter.context, &io); },
         [&] {
@@ -70,7 +77,8 @@ struct Restore {
                 auto& self = *static_cast<Restore*>(context);
                 self.current = self.host.begin(self.host.context, kind, name, type, version);
                 if (self.current == nullptr) {
-                    self.refused |= self.host.mode != HAKO_ROBOT_RUNTIME_STATE_LOADED && version != 0;
+                    self.refused |= self.host.mode != HAKO_ROBOT_RUNTIME_STATE_LOADED && version != 0
+                        && std::string_view(kind) != "settings";
                     return nullptr;
                 }
                 if (self.current->abi != HAKO_ROBOT_RUNTIME_STATE_ABI
@@ -119,6 +127,16 @@ struct Restore {
 
 } // namespace
 
+void DirectController::settings(const HakoRobotRuntimeSettings& out) const
+{
+    out.count(out.context, "targets", bindings_.size());
+    for (std::size_t i = 0; i < bindings_.size(); ++i) {
+        const auto prefix = "targets." + std::to_string(i);
+        state::setting(out, (prefix + ".id").c_str(), bindings_[i].id);
+        state::setting(out, (prefix + ".command_type").c_str(), bindings_[i].type);
+    }
+}
+
 void DirectController::state(const HakoRobotRuntimeStateIo& io)
 {
     if (!state::matches(io, "targets", bindings_.size())) {
@@ -163,6 +181,22 @@ void SnapshotPublisher::state(const HakoRobotRuntimeStateIo& io)
 namespace hakoniwa::robot_runtime::runtime {
 
 class RuntimeStateAccess {
+    static void settings(const HakoRobotRuntime& handle, const HakoRobotRuntimeSettings& out)
+    {
+        state::setting(out, "physics_step_usec", handle.physics_step_usec);
+        handle.controller->settings(out);
+        out.count(out.context, "ports", handle.io_catalog.size());
+        for (std::size_t i = 0; i < handle.io_catalog.size(); ++i) {
+            const auto& port = *handle.io_catalog[i];
+            const auto prefix = "ports." + std::to_string(i);
+            state::setting(out, (prefix + ".kind").c_str(), port.kind);
+            state::setting(out, (prefix + ".name").c_str(), port.name);
+            state::setting(out, (prefix + ".data_type").c_str(), port.data_type);
+            state::setting(out, (prefix + ".data_layout").c_str(), port.data_layout);
+            state::setting(out, (prefix + ".data_size").c_str(), port.data_size);
+        }
+    }
+
     static void feedback(ActuatorRuntime& runtime, const HakoRobotRuntimeStateIo& io)
     {
         // The embedded arbiter has one group, but a controller may submit
@@ -202,6 +236,7 @@ public:
     {
         auto& runtime = *handle.instance;
         state::part(parts, "physics", "", dynamic_cast<IStatefulPart*>(runtime.plant_.get()));
+        state::settings(parts, "runtime", "", [&](const auto& out) { settings(handle, out); });
         state::part(parts, "runtime", "", "embedded/runtime", 1,
             [&](const auto& io) {
                 feedback(runtime, io);

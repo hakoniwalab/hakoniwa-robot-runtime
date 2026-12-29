@@ -3,6 +3,7 @@
 
 import argparse
 import json
+import re
 from pathlib import Path
 import shlex
 import subprocess
@@ -10,9 +11,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 MUJOCO = "src/adapters/physics/mujoco/"
+DEFINITIONS = set(re.findall(r"^struct (\w+) \{",
+    (ROOT / "include/hakoniwa/robot_runtime/runtime/runtime_definition.hpp").read_text(), re.M))
+DEFINITIONS.add("ActuatorLimits")
 # Clang prints one JSON object per matching declaration.
 SOURCES = (
     ("src/embedded/state.cpp", "HakoRobotRuntime"),
+    ("src/embedded/runtime.cpp", "hakoniwa::robot_runtime::embedded::detail::"),
+    ("src/embedded/io.cpp", "hakoniwa::robot_runtime::embedded::detail::"),
     ("src/embedded/state.cpp", "hakoniwa::robot_runtime::"),
     (MUJOCO + "mujoco_sensor_stage.cpp", "hakoniwa::robot_runtime::"),
     (MUJOCO + "mujoco_actuator_plant.cpp", "hakoniwa::robot_runtime::adapters::mujoco::"),
@@ -26,7 +32,8 @@ RECORDS = {
     "ActuatorRuntime", "DirectController", "DirectController::Binding", "SnapshotPublisher",
     "HakoRobotRuntime", "HakoRobotRuntimeIo", "HakoRobotRuntimeTypedIo",
     "MujocoActuatorPlant", "MujocoActuatorPlant::Impl", "Impl::Binding",
-    "Impl::BodyBinding", "Impl::GeomFrictionBinding", "MujocoSensorStage",
+    "Impl::BodyBinding", "Impl::GeomFrictionBinding", "Impl::MirrorBinding",
+    "Impl::LocalContactBody", "MujocoSensorStage",
     "MujocoSensorStage::Sensor", "ActuatorCommand", "RobotState", "ActuatorState",
     "BodyState", "Vector3State", "QuaternionState", "SensorReading", "LidarScanReading",
     "LidarPointReading", "RangeReading", "GpsFixReading", "CameraInfoReading",
@@ -47,7 +54,7 @@ def declarations(compiler, flags, source, pattern):
             cursor += 1
 
 
-def walk(node, records, fields, references, parent="", visiting=False):
+def walk(node, records, fields, references, reads, parent="", visiting=None):
     kind = node.get("kind")
     name = node.get("name", "")
     children = node.get("inner", ())
@@ -62,32 +69,44 @@ def walk(node, records, fields, references, parent="", visiting=False):
             for child in children:
                 if child.get("kind") == "FieldDecl":
                     fields[child["id"]] = parent + "." + child["name"]
-    if kind in ("FunctionDecl", "CXXMethodDecl", "FunctionTemplateDecl") and name in VISITORS:
-        # The plant also has a state() that samples the current physics.
-        visiting = name != "state" or "HakoRobotRuntimeStateIo" in node.get("type", {}).get("qualType", "")
-    if visiting and kind == "MemberExpr":
-        references.add(node.get("referencedMemberDecl"))
-        # The C handles are global declarations, outside the namespace filter.
-        if children:
-            base = children[0].get("type", {})
-            owner = base.get("desugaredQualType", base.get("qualType", "")).strip(" *&")
-            owner = owner.removeprefix("const ")
+    if kind in ("FunctionDecl", "CXXMethodDecl", "FunctionTemplateDecl"):
+        if name == "settings":
+            visiting = "settings"
+        elif name in VISITORS:
+            # The plant also has a state() that samples the current physics.
+            if name != "state" or "HakoRobotRuntimeStateIo" in node.get("type", {}).get("qualType", ""):
+                visiting = "state"
+    if kind == "MemberExpr" and children:
+        base = children[0].get("type", {})
+        owner = base.get("desugaredQualType", base.get("qualType", "")).strip(" *&")
+        owner = owner.removeprefix("const ").rsplit("::", 1)[-1]
+        # Definition fields are read when the embedded parts are made.
+        definition = owner in DEFINITIONS and node.get("type", {}).get("qualType") != "<bound member function type>"
+        if definition:
+            reads.add(owner + "." + name)
+        if visiting:
+            references[visiting].add(node.get("referencedMemberDecl"))
+            # The C handles are global declarations, outside the namespace filter.
             if owner in ("HakoRobotRuntime", "HakoRobotRuntimeIo", "HakoRobotRuntimeTypedIo"):
-                references.add(owner + "." + name)
+                references[visiting].add(owner + "." + name)
+            if definition:
+                references[visiting].add(owner + "." + name)
     for child in children:
-        walk(child, records, fields, references, parent, visiting)
+        walk(child, records, fields, references, reads, parent, visiting)
 
 
 def exclusions():
-    result = set()
+    result = {}
     for line in (ROOT / "docs/state-not-saved.txt").read_text().splitlines():
         line = line.partition("#")[0].strip()
         if not line:
             continue
         field, reason = line.split(maxsplit=1)
-        if reason not in ("link", "set up", "derived", "outside") or field in result:
-            raise ValueError("invalid or duplicate exclusion: " + line)
-        result.add(field)
+        if reason not in ("link", "set up", "derived", "outside") and not reason.startswith("constant "):
+            raise ValueError("invalid exclusion: " + line)
+        if field in result:
+            raise ValueError("duplicate exclusion: " + line)
+        result[field] = reason
     return result
 
 
@@ -102,25 +121,30 @@ def main():
         print("state_fields requires clang++ for the JSON AST, skipping")
         return 77
 
-    records, fields, used = set(), set(), set()
+    records, fields, reads = set(), set(), set()
+    used = {"state": set(), "settings": set()}
     for source, pattern in SOURCES:
-        ids, references = {}, set()
+        ids = {}
+        references = {"state": set(), "settings": set()}
         for node in declarations(args.compiler, shlex.split(args.flags), source, pattern):
-            walk(node, records, ids, references)
+            walk(node, records, ids, references, reads)
         fields.update(ids.values())
-        used.update(ids[ref] for ref in references if ref in ids)
-        used.update(references & fields)
+        for mode, refs in references.items():
+            used[mode].update(ids.get(ref, ref) for ref in refs)
     omitted = exclusions()
+    setup = {field for field, reason in omitted.items() if reason == "set up"}
+    constants = {field for field, reason in omitted.items() if reason.startswith("constant ")}
     problems = [
         *(f"missing class {name}" for name in sorted(RECORDS - records)),
-        *(f"missing state for {name}" for name in sorted(fields - used - omitted)),
-        *(f"no such field {name}" for name in sorted(omitted - fields)),
+        *(f"missing state for {name}" for name in sorted(fields - used["state"] - omitted.keys())),
+        *(f"missing settings for {name}" for name in sorted((setup | reads) - used["settings"] - constants)),
+        *(f"no such field {name}" for name in sorted(omitted.keys() - fields - reads)),
     ]
     for problem in problems:
         print(problem, file=sys.stderr)
     if problems:
         return 1
-    print(f"Checked {len(fields)} fields in {len(records)} classes")
+    print(f"Checked {len(fields)} fields in {len(records)} classes and {len(reads)} definition fields")
     return 0
 
 

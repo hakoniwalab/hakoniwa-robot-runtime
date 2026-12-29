@@ -20,13 +20,15 @@ parts with values, and the host stores them.
 | `LOAD` | takes the values | |
 | `LOADED` | makes what follows from them | |
 
-To restore, create the Runtime from the same manifest and with the same parts, ports and typed handles as before, then use
-`CHECK`, `LOAD` and `LOADED`. If anything is refused, nothing was changed up to then.
+To restore, create the Runtime with the same parts, ports and typed handles as before, then use
+`CHECK`, `LOAD` and `LOADED`. A refusal on `CHECK` leaves the Runtime as it was.
+After a refusal on `LOAD` or `LOADED`, destroy the handle.
 
 ## Parts
 
 | Kind | Name | Has |
 |---|---|---|
+| `settings` | kind/name of the part that follows | the current inputs of that part, also when there are none |
 | `physics` | empty | all arrays and numbers of `mjData`, the friction that the Runtime has set, and a fingerprint of the model |
 | `runtime` | empty | retained commands, the selection of the last step, the state that readers see, retained inputs of ports |
 | `source`, `controller`, `publisher` | its ID | the values of a part of `RuntimeParts` |
@@ -47,10 +49,14 @@ callback itself says so with `Callbacks::Caller`, and saves what the callback ke
 
 ## Your own parts
 
-A command source, controller or publisher that keeps anything also implements `IStatefulPart`:
+A command source, controller or publisher with state also implements `IStatefulPart`:
 
 ```cpp
 class Loader : public IController, public IStatefulPart {
+    void settings(const HakoRobotRuntimeSettings& out) const override
+    {
+        state::setting(out, "gain", gain_);
+    }
     const char* state_type() const noexcept override { return "example,loader"; }
     std::uint32_t state_version() const noexcept override { return 1; }
     void state(const HakoRobotRuntimeStateIo& io) override
@@ -62,7 +68,8 @@ class Loader : public IController, public IStatefulPart {
 };
 ```
 
-One that keeps nothing derives from `StatelessPart`. An I/O adapter uses `HakoRobotRuntimeIoAdapterV2`. A sensor
+One that keeps nothing derives from `StatelessPart`. It still implements `settings()`. An I/O adapter uses
+`HakoRobotRuntimeIoAdapterV2` and supplies its `settings` callback. A sensor
 library has an entry point of its own, see `docs/spec/sensor-state.md` of hakoniwa-sensor-adapter.
 
 Increase the version with every change of the values. Parts of RuntimeParts that share an object save it once.
@@ -72,13 +79,29 @@ Increase the version with every change of the values. Parts of RuntimeParts that
 On `ASK`, all reasons together:
 
 - a source, controller, publisher, port, sensor or vibration model without these functions
+- a setting name used twice in one part
 - people and the vehicles they ride. They keep many values, and come later
 - MuJoCo plugins and installed `mjcb_...` callbacks, as their state is unknown
 - a Runtime whose step has failed
 
-On `CHECK` also another model, MuJoCo version, system, part, version of a part, or C++ standard library of the noise.
+On `CHECK` and `LOAD` also other settings, another model, MuJoCo version, system, part, version of a part, or C++ standard library of the noise.
 
 Connections, log files and windows are not saved. They are made by the normal start.
+
+## Other settings
+
+Each part gives its current inputs in a fixed order. The Runtime compares the values after reading and filling in
+defaults. It compares the physics step, actuator limits and bindings, ports, sensor mounts, world and adapter
+settings. A change can give a message like `gain was 0.1, now 0.2`. Paths, log and window options, thread counts,
+initial poses, seeds and vehicle names may differ. The saved state includes the generators and startup draws.
+
+The `settings` part has type `runtime/settings`, version 1. It comes before its part in every mode except `LOADED`.
+All values are U64. First comes `names`, FNV-1a 64 over each name including its terminating zero, then one byte
+for its kind (integer 0, real 1, text 2, count 3). Integers use two's complement, reals use double bits with
+both zeros saved as zero, and text uses FNV-1a 64 over its bytes. A list starts with its count.
+
+A host can return NULL from `begin()` for `settings` on `CHECK` and `LOAD` to skip that comparison. The host
+must still advance past the saved part. The run may then go on differently.
 
 ## Another seed
 
@@ -87,5 +110,7 @@ noise is another one from there on. The drift goes on from its present value.
 
 ## Forgotten members
 
-`tools/state_fields.py` reads the members of the classes from the compiler. Each has to be used in the state function,
-or listed with its reason in `docs/state-not-saved.txt`. A new member in neither place fails the test.
+`tools/state_fields.py` reads the members of the classes from the compiler. Each has to be used in `state()`
+or listed with its reason in `docs/state-not-saved.txt`. The tool also checks `settings()` for members marked
+`set up` and fields of the definition read by the embedded parts. A field covered elsewhere or omitted has a
+reason after `constant`.

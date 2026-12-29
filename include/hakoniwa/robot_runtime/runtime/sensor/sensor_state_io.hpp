@@ -5,6 +5,34 @@
 
 namespace hakoniwa::robot_runtime::runtime {
 
+class SensorSettings final : public sensor_adapter::ISettings {
+public:
+    explicit SensorSettings(const HakoRobotRuntimeSettings& out) : out_(out) {}
+
+    void integer(const char* name, std::int64_t value) override
+    {
+        out_.integer(out_.context, name, value);
+    }
+
+    void real(const char* name, double value) override
+    {
+        out_.real(out_.context, name, value);
+    }
+
+    void text(const char* name, const std::string& value) override
+    {
+        out_.text(out_.context, name, value.data(), value.size());
+    }
+
+    void count(const char* name, std::size_t value) override
+    {
+        out_.count(out_.context, name, value);
+    }
+
+private:
+    const HakoRobotRuntimeSettings& out_;
+};
+
 /** Lets the values of a sensor go where those of the other parts go. */
 class SensorStateIo final : public sensor_adapter::IStateIo {
 public:

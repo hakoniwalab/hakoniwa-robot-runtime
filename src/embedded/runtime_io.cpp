@@ -550,6 +550,7 @@ int32_t hako_robot_runtime_register_io(
             io->state_version = v2.state_version;
             io->state = v2.state;
             io->state_loaded = v2.state_loaded;
+            io->settings = v2.settings;
         }
         io->adapter.name = io->name.c_str();
         if (descriptor.update != nullptr && type->layout == HAKO_ROBOT_RUNTIME_DATA_FIXED) {

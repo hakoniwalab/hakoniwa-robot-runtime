@@ -1,4 +1,5 @@
 #include "embedded/runtime_internal.hpp"
+#include "runtime/state/parts.hpp"
 #include "hakoniwa/robot_runtime/embedded/runtime_parts.hpp"
 #include "hakoniwa/robot_runtime/embedded/sensor_implementation.hpp"
 #include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_actuator_plant.hpp"
@@ -15,6 +16,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -72,6 +74,9 @@ struct File {
     bool active {};
     HakoRobotRuntimeStateIo io {};
     bool invalid_io {};
+    bool skip_settings {};
+    std::map<std::string, std::size_t> settings_sizes;
+    std::size_t settings_start {};
 
     bool reading() const
     {
@@ -145,7 +150,10 @@ struct File {
                 self.transfer(name, self.reading() && self.io.mode == HAKO_ROBOT_RUNTIME_STATE_CHECK
                     ? nullptr : data, size);
             },
-            [](void* ctx, const char* reason) { static_cast<File*>(ctx)->errors.emplace_back(reason); }};
+            [](void* ctx, const char* reason) {
+                auto& self = *static_cast<File*>(ctx);
+                self.errors.emplace_back(self.order.back() + " " + reason);
+            }};
         HakoRobotRuntimeStateParts parts {HAKO_ROBOT_RUNTIME_STATE_ABI, sizeof(parts), mode, this,
             [](void* ctx, const char* kind, const char* name, const char* type, uint32_t version)
                 -> const HakoRobotRuntimeStateIo* {
@@ -163,11 +171,26 @@ struct File {
                 } else {
                     self.transfer("part", const_cast<char*>(id.data()), id.size());
                 }
+                if (std::strcmp(kind, "settings") == 0) {
+                    self.settings_start = self.reading() ? self.cursor : self.bytes.size();
+                    if (self.skip_settings && self.reading()) {
+                        self.cursor += self.settings_sizes.at(name);
+                        return nullptr;
+                    }
+                }
                 return self.io.mode == HAKO_ROBOT_RUNTIME_STATE_LOADED ? nullptr : &self.io;
             },
             [](void* ctx) {
                 auto& self = *static_cast<File*>(ctx);
                 CHECK(self.active);
+                if (self.order.back().starts_with("settings:")) {
+                    const auto name = self.order.back().substr(9);
+                    if (self.io.mode == HAKO_ROBOT_RUNTIME_STATE_SAVE) {
+                        self.settings_sizes[name] = self.bytes.size() - self.settings_start;
+                    } else if (self.reading() && self.settings_sizes.contains(name)) {
+                        self.cursor = self.settings_start + self.settings_sizes.at(name);
+                    }
+                }
                 self.active = false;
             },
             [](void* ctx, const char* kind, const char* name, const char* reason) {
@@ -190,14 +213,24 @@ struct File {
         if (!errors.empty()) {
             throw std::runtime_error(errors.front());
         }
-        const Order expected {"physics:", "runtime:", "source:shared", "controller:drive",
+        const Order state_order {"physics:", "runtime:", "source:shared", "controller:drive",
             "publisher:output", "port:5/input", "sensors:", "sensor:touch", "sensor:distance",
             "noise:distance", "sensor:scan"};
+        Order expected;
+        for (const auto& id : state_order) {
+            if (mode != HAKO_ROBOT_RUNTIME_STATE_LOADED && !id.starts_with("noise:")) {
+                auto key = "settings:" + id;
+                key[key.find(':', 9)] = '/';
+                expected.push_back(key);
+            }
+            expected.push_back(id);
+        }
         CHECK(order == expected);
     }
 };
 
 struct Shared final : rr::ICommandSource, rr::IStatePublisher, rr::StatelessPart {
+    void settings(const HakoRobotRuntimeSettings&) const override {}
     std::string_view id() const noexcept override { return "shared"; }
     void reset() noexcept override {}
     rr::CommandSourcePollResult poll(const rr::RuntimeStepContext&) override
@@ -218,10 +251,31 @@ struct Output : rr::IStatePublisher {
         return {"output", rr::ComponentState::Ready, {}};
     }
 };
-struct StatelessOutput final : Output, rr::StatelessPart {};
+struct StatelessOutput final : Output, rr::StatelessPart {
+    int interval {2};
+    void settings(const HakoRobotRuntimeSettings& out) const override
+    {
+        rr::state::setting(out, "interval", interval);
+    }
+};
 
 struct Drive final : rr::IController, rr::IStatefulPart {
     std::uint64_t ticks {};
+    double gain {0.1};
+    int terms {};
+    int offset {};
+    bool duplicate {};
+    void settings(const HakoRobotRuntimeSettings& out) const override
+    {
+        rr::state::setting(out, "gain", gain);
+        if (duplicate) {
+            rr::state::setting(out, "gain", gain);
+        }
+        out.count(out.context, "terms", terms);
+        for (int i = 0; i < terms; ++i) {
+            rr::state::setting(out, ("terms." + std::to_string(i)).c_str(), i + offset);
+        }
+    }
     std::string_view id() const noexcept override { return "drive"; }
     std::string_view source_id() const noexcept override { return {}; }
     bool accepts(const rr::IControllerInput&) const noexcept override { return false; }
@@ -237,7 +291,7 @@ struct Drive final : rr::IController, rr::IStatefulPart {
         ticks += state.mirror_contacts.size();
         if (++ticks % 29 == 1) {
             out.operations.surface_frictions.push_back(
-                {{"floor"}, 0.1 + (ticks % 7) * 0.1, context.simulation_time_usec});
+                {{"floor"}, 0.1 + (ticks % 7) * gain, context.simulation_time_usec});
         }
         return out;
     }
@@ -248,6 +302,11 @@ struct Input {
     std::uint64_t updates {};
     bool fail_loaded {};
     bool loaded {};
+    double scale {1};
+    static void settings(void* context, const HakoRobotRuntimeSettings* out)
+    {
+        rr::state::setting(*out, "scale", static_cast<Input*>(context)->scale);
+    }
     static int32_t write(void* context, const HakoRobotRuntime* runtime, const void* data,
         size_t size, uint64_t time, HakoRobotRuntimeCommandSink* sink)
     {
@@ -257,6 +316,7 @@ struct Input {
         std::memcpy(&target, data, size);
         std::uint64_t now, step;
         CHECK(hako_robot_runtime_get_time(runtime, &now, &step) == 0);
+        target *= self.scale;
         target += static_cast<double>((now - time) / step % 11 + self.updates++ % 3) * 0.0001;
         return hako_robot_runtime_command_sink_set(sink, self.actuator, HAKO_ROBOT_RUNTIME_COMMAND_EFFORT, target);
     }
@@ -319,7 +379,10 @@ struct Simulation {
     std::unique_ptr<HakoRobotRuntime> handle;
     const HakoRobotRuntimeIo* port {};
 
-    explicit Simulation(const fs::path& root, bool unsupported = false)
+    std::shared_ptr<Drive> drive = std::make_shared<Drive>();
+    std::shared_ptr<StatelessOutput> output = std::make_shared<StatelessOutput>();
+
+    explicit Simulation(const fs::path& root, bool unsupported = false, const std::string& change = {})
     {
         rr::RuntimeDefinition def;
         def.model_path = (root / "model.xml").string();
@@ -350,16 +413,23 @@ struct Simulation {
         def.sensors.push_back({.name = "scan", .type = "lidar", .implementation = "reference",
             .definition_path = (root / "scan.json").string(), .mjcf_body = "wheel",
             .position_m = {0.12, 0, 0}});
+        if (change == "mount") def.sensors[1].orientation_deg[2] = 12;
+        if (change == "world") def.sensor_world.sea_level_temperature_c = 21;
+        if (change == "limit") def.actuators[0].limits.maximum = 2;
+        if (change == "seed") {
+            def.sensor_seed = 456;
+            def.sensors[1].pdu_robot = "other";
+        }
         plant = std::make_shared<mj::MujocoActuatorPlant>(def);
         auto shared = std::make_shared<Shared>();
         embedded::RuntimeParts parts;
         parts.sources.push_back(shared);
-        parts.controllers.push_back(std::make_shared<Drive>());
+        parts.controllers.push_back(drive);
         parts.publishers.push_back(shared);
         if (unsupported) {
             parts.publishers.push_back(std::make_shared<Output>());
         } else {
-            parts.publishers.push_back(std::make_shared<StatelessOutput>());
+            parts.publishers.push_back(output);
         }
         handle = embedded::detail::compose(def, std::move(parts), plant);
         CHECK(hako_robot_runtime_find_io(handle.get(), HAKO_ROBOT_RUNTIME_IO_ACTUATOR_COMMAND,
@@ -375,6 +445,7 @@ struct Simulation {
         adapter.state_version = 1;
         adapter.state = Input::state;
         adapter.state_loaded = Input::state_loaded;
+        if (change != "missing") adapter.settings = Input::settings;
         CHECK(hako_robot_runtime_register_io(handle.get(), &adapter.v1,
             unsupported ? sizeof(adapter.v1) : sizeof(adapter), &port) == 0);
         const HakoRobotRuntimeTypedIo* typed {};
@@ -458,6 +529,42 @@ void setup()
     CHECK(hako_robot_runtime_register_data_type(&info, sizeof(info), &Simulation::type) == 0);
 }
 
+void fixed_settings()
+{
+    File file;
+    file.io = {HAKO_ROBOT_RUNTIME_STATE_ABI, sizeof(file.io), HAKO_ROBOT_RUNTIME_STATE_SAVE, &file,
+        [](void* ctx, const char* name, HakoRobotRuntimeStateType type, void* field, uint64_t most) {
+            CHECK(type == HAKO_ROBOT_RUNTIME_STATE_U64 && most == UINT64_MAX);
+            return static_cast<File*>(ctx)->value(name, type, field, most);
+        },
+        [](void*, const char*, void*, uint64_t) { CHECK(false); },
+        [](void*, const char*) { CHECK(false); }};
+    HakoRobotRuntimeStateParts parts {HAKO_ROBOT_RUNTIME_STATE_ABI, sizeof(parts), file.io.mode, &file,
+        [](void* ctx, const char* kind, const char* name, const char* type, uint32_t version)
+            -> const HakoRobotRuntimeStateIo* {
+            CHECK(std::string(kind) == "settings" && std::string(name) == "test/example");
+            CHECK(std::string(type) == "runtime/settings" && version == 1);
+            return &static_cast<File*>(ctx)->io;
+        },
+        [](void*) {}, [](void*, const char*, const char*, const char*) { CHECK(false); }};
+    rr::state::settings(parts, "test", "example", [](const auto& out) {
+        rr::state::setting(out, "gain", 0.1);
+        rr::state::setting(out, "offset", -2);
+        rr::state::setting(out, "label", std::string("a\0b", 3));
+        out.count(out.context, "items", 0);
+        rr::state::setting(out, "zero", -0.0);
+    });
+    const Bytes expected {
+        0x9a, 0x77, 0x05, 0xc0, 0xc2, 0x2d, 0xe1, 0x00,
+        0x9a, 0x99, 0x99, 0x99, 0x99, 0x99, 0xb9, 0x3f,
+        0xfe, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff,
+        0xb2, 0x66, 0x26, 0x04, 0x19, 0x99, 0xd2, 0xe5,
+        0, 0, 0, 0, 0, 0, 0, 0,
+        0, 0, 0, 0, 0, 0, 0, 0
+    };
+    CHECK(file.bytes == expected);
+}
+
 void refusals(const fs::path& root)
 {
     Simulation unknown(root, true);
@@ -468,7 +575,14 @@ void refusals(const fs::path& root)
     CHECK(file.errors[1].find("port:5/input") != std::string::npos);
     CHECK(file.errors[2].find("unregistered") != std::string::npos);
 
+    Simulation missing(root, false, "missing");
+    file.visit(missing.handle.get(), HAKO_ROBOT_RUNTIME_STATE_ASK);
+    CHECK(file.errors.size() == 1 && file.errors.front().find("port:5/input") != std::string::npos);
     Simulation a(root), b(root);
+    a.drive->duplicate = true;
+    file.visit(a.handle.get(), HAKO_ROBOT_RUNTIME_STATE_ASK);
+    CHECK(file.errors.size() == 1 && file.errors.front() == "settings:controller/drive duplicate setting gain");
+    a.drive->duplicate = false;
     HakoRobotRuntimeStateParts invalid {};
     CHECK(hako_robot_runtime_state(a.handle.get(), &invalid) == HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT);
     CHECK(hako_robot_runtime_state(a.handle.get(), nullptr) == HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT);
@@ -534,6 +648,92 @@ void restore(Simulation& simulation, File& file)
     CHECK(file.bytes == again.bytes);
 }
 
+void compare_settings(const fs::path& root)
+{
+    Simulation original(root);
+    original.start();
+    original.step();
+    File file;
+    file.require(original.handle.get(), HAKO_ROBOT_RUNTIME_STATE_SAVE);
+    const auto refusal = [&](Simulation& changed, const std::string& reason) {
+        const auto before = changed.observe();
+        CHECK(file.visit(changed.handle.get(), HAKO_ROBOT_RUNTIME_STATE_CHECK) == 0);
+        if (file.errors.size() != 1) {
+            throw std::runtime_error(reason + " got " + std::to_string(file.errors.size()) + " refusals");
+        }
+        if (file.errors.front() != "settings:" + reason) {
+            throw std::runtime_error(file.errors.front());
+        }
+        CHECK(before == changed.observe());
+    };
+    Simulation mount(root, false, "mount"), world(root, false, "world"), limit(root, false, "limit");
+    refusal(mount, "sensors/ sensors.1.orientation_deg.2 was 0, now 12");
+    refusal(world, "sensors/ world.sea_level_temperature_c was 15, now 21");
+    refusal(limit, "physics/ actuators.0.maximum was 1, now 2");
+    Simulation changed(root);
+    changed.handle->io_catalog.front()->name = "other";
+    refusal(changed, "runtime/ ports.0.name differs");
+    changed.handle->io_catalog.front()->name = "motor";
+    changed.drive->gain = 0.2;
+    refusal(changed, "controller/drive gain was 0.1, now 0.2");
+    changed.drive->gain = 0.1;
+    changed.output->interval = 3;
+    refusal(changed, "publisher/output interval was 2, now 3");
+    changed.output->interval = 2;
+    changed.input.scale = 2;
+    refusal(changed, "port/5/input scale was 1, now 2");
+    CHECK(file.visit(changed.handle.get(), HAKO_ROBOT_RUNTIME_STATE_LOAD) == 0);
+    CHECK(file.errors.size() == 1 && file.errors.front() == "settings:port/5/input scale was 1, now 2");
+    CHECK(file.visit(changed.handle.get(), HAKO_ROBOT_RUNTIME_STATE_LOADED) != 0);
+    CHECK(hako_robot_runtime_step(changed.handle.get(), 1) != 0);
+
+    const auto other = root / "other";
+    fixtures(other);
+    std::ofstream(other / "range.json") << R"({"type":"rangefinder","update_rate":200,
+        "range":{"min":0.01,"max":5},"accuracy":[{"range":{"min":0,"max":5},"stddev":0.1}]})";
+    Simulation noise(other);
+    refusal(noise, "sensor/distance accuracy.0.value was 0.01, now 0.1");
+    file.skip_settings = true;
+    file.require(noise.handle.get(), HAKO_ROBOT_RUNTIME_STATE_CHECK);
+    file.require(noise.handle.get(), HAKO_ROBOT_RUNTIME_STATE_LOAD);
+    file.require(noise.handle.get(), HAKO_ROBOT_RUNTIME_STATE_LOADED);
+    for (int i = 0; i < 10; ++i) {
+        original.step();
+        noise.step();
+    }
+    CHECK(original.observe() != noise.observe());
+    file.skip_settings = false;
+    std::ofstream(other / "range.json") << R"({"type":"rangefinder","update_rate":100,
+        "range":{"min":0.02,"max":5},"accuracy":[{"range":{"min":0,"max":5},"stddev":0.01}]})";
+    Simulation two(other);
+    refusal(two, "sensor/distance period_ns was 5000000, now 10000000; range.min was 0.01, now 0.02");
+    std::ofstream(other / "range.json") << R"({"type":"rangefinder","update_rate":200,
+        "range":{"min":0.01,"max":5},"accuracy":[{"range":{"min":0,"max":2},"stddev":0.01},
+        {"range":{"min":2,"max":5},"stddev":0.01}]})";
+    Simulation more(other);
+    refusal(more, "sensor/distance accuracy was 1, now 2");
+
+    original.drive->terms = 10;
+    file.require(original.handle.get(), HAKO_ROBOT_RUNTIME_STATE_SAVE);
+    Simulation many(root);
+    many.drive->terms = 10;
+    many.drive->gain = 1;
+    many.drive->offset = 1;
+    refusal(many, "controller/drive gain was 0.1, now 1; terms.0 was 0, now 1; terms.1 was 1, now 2; "
+        "terms.2 was 2, now 3; terms.3 was 3, now 4; terms.4 was 4, now 5; terms.5 was 5, now 6; "
+        "terms.6 was 6, now 7; and 3 more");
+    // A different name has priority over any differences in its values.
+    auto bad = file;
+    const std::string marker = "settings:controller/drive:runtime/settings:1";
+    const auto it = std::search(bad.bytes.begin(), bad.bytes.end(), marker.begin(), marker.end());
+    CHECK(it != bad.bytes.end());
+    *(it + marker.size()) ^= 1;
+    CHECK(bad.visit(many.handle.get(), HAKO_ROBOT_RUNTIME_STATE_CHECK) == 0);
+    CHECK(bad.errors.size() == 1 && bad.errors.front() == "settings:controller/drive the settings have other names");
+    many.drive->terms = 9;
+    refusal(many, "controller/drive gain was 0.1, now 1; terms was 10, now 9");
+}
+
 void write_record(FILE* stream, const Bytes& bytes)
 {
     CHECK(std::fwrite(bytes.data(), 1, bytes.size(), stream) == bytes.size());
@@ -554,7 +754,7 @@ void replay(const fs::path& root, int start, int stop)
 {
     auto* stream = fdopen(dup(STDOUT_FILENO), "wb");
     CHECK(stream && dup2(STDERR_FILENO, STDOUT_FILENO) >= 0);
-    Simulation sim(root);
+    Simulation sim(root / "other", false, "seed");
     std::ifstream in(root / "save", std::ios::binary);
     File file;
     file.bytes.assign(std::istreambuf_iterator<char>(in), {});
@@ -582,7 +782,12 @@ std::string quote(const std::string& value)
 void run(const std::string& executable, const fs::path& root)
 {
     fixtures(root);
+    fixed_settings();
     refusals(root);
+    compare_settings(root);
+    fixtures(root / "other");
+    std::ofstream(root / "other" / "touch.json") << R"({"threshold":{"release":0.5,"press":1.0},
+        "measure":"force","update_rate":250.0,"type":"touch"})";
     Simulation saved(root), uninterrupted(root);
     saved.start();
     uninterrupted.start();

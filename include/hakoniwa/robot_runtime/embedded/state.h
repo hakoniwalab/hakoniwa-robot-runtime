@@ -8,6 +8,7 @@
  */
 
 #include "hakoniwa/robot_runtime/embedded/runtime.h"
+#include <stddef.h>
 
 #ifdef __cplusplus
 extern "C" {
@@ -34,6 +35,18 @@ typedef enum HakoRobotRuntimeStateType {
     HAKO_ROBOT_RUNTIME_STATE_F64 = 7,
     HAKO_ROBOT_RUNTIME_STATE_BOOL = 8 /* field is a uint8_t with 0 or 1 */
 } HakoRobotRuntimeStateType;
+
+/* Current inputs in a fixed order. Use unique names. Give a list's count
+ * before its members, e.g. "harmonics" then "harmonics.0.order". */
+typedef struct HakoRobotRuntimeSettings {
+    uint32_t abi;
+    uint32_t struct_size;
+    void* context;
+    void (*integer)(void* context, const char* name, int64_t value);
+    void (*real)(void* context, const char* name, double value);
+    void (*text)(void* context, const char* name, const char* value, size_t size);
+    void (*count)(void* context, const char* name, size_t value);
+} HakoRobotRuntimeSettings;
 
 /* The values of one part, in a fixed order. Names are for messages and readable files. */
 typedef struct HakoRobotRuntimeStateIo {
@@ -70,6 +83,7 @@ typedef struct HakoRobotRuntimeStateParts {
      * The values of a part, until end(). kind and name together are unique.
      * type and version say what the values are; version 0: it has none.
      * NULL: nothing to do for the part (it was refused, or mode is LOADED).
+     * For "settings", NULL skips the part. There are no settings in LOADED.
      * A part of kind "noise" is for people to read and change: its values are
      * few and have unique names, first "seed".
      */
@@ -85,12 +99,12 @@ typedef struct HakoRobotRuntimeStateParts {
  * order. Call it between two steps.
  *
  * Save: ASK, and if nothing was refused, SAVE. Neither changes the Runtime.
- * Restore: create a Runtime from the same manifest and parts as usual, then
+ * Restore: create a Runtime with the parts as usual, then
  * CHECK, and if nothing was refused, LOAD and LOADED. No step, publication or
- * callback of an I/O adapter other than its state function happens.
+ * callback of an I/O adapter other than its state or settings functions happens.
  *
- * Refusals go to parts and io, and are not errors of this function. After an
- * error in LOAD or LOADED the handle must be destroyed.
+ * Refusals go to parts and io, and are not errors of this function. After a
+ * refusal or error in LOAD or LOADED the handle must be destroyed.
  */
 HAKO_ROBOT_RUNTIME_API int32_t hako_robot_runtime_state(
     HakoRobotRuntime* runtime, const HakoRobotRuntimeStateParts* parts);
