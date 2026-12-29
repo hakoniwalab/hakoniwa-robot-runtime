@@ -3,6 +3,7 @@
 #include "hakoniwa/sensor_adapter/force_torque_vibration.hpp"
 #include "hakoniwa/sensor_adapter/ray_caster_provider.hpp"
 #include "hakoniwa/sensor_adapter/sensor_adapter_implementation.hpp"
+#include "hakoniwa/sensor_adapter/sensor_state.hpp"
 
 #include <map>
 #include <set>
@@ -30,6 +31,9 @@ public:
     [[nodiscard]] const ::hakoniwa::sensor_adapter::SensorAdapterImplementation* find(
         const std::string& name) const;
     [[nodiscard]] std::set<std::string> names() const;
+    [[nodiscard]] bool add_state_provider(const ::hakoniwa::sensor_adapter::SensorStateProvider* provider);
+    [[nodiscard]] const ::hakoniwa::sensor_adapter::SensorStateProvider* find_state_provider(
+        const std::string& name) const;
 
     /**
      * Host-side models of an implementation (hakoniwa-sensor-adapter
@@ -65,6 +69,7 @@ private:
     std::map<std::string, const ::hakoniwa::sensor_adapter::HostModelImplementation*>
         host_models_;
     const ::hakoniwa::sensor_adapter::RayCasterProvider* ray_caster_provider_ {nullptr};
+    std::map<std::string, const ::hakoniwa::sensor_adapter::SensorStateProvider*> state_providers_;
 };
 
 /** The process-wide registry that the application fills at start-up. */

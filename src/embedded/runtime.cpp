@@ -19,6 +19,8 @@ namespace factory = hakoniwa::robot_runtime::factory::detail;
 namespace embedded = hakoniwa::robot_runtime::embedded;
 namespace detail = hakoniwa::robot_runtime::embedded::detail;
 
+HAKO_SENSOR_STATE_PROVIDER_DECLARE(reference);
+
 namespace hakoniwa::robot_runtime::embedded::detail {
 
 DirectController::DirectController(const rr::RuntimeDefinition& definition)
@@ -118,7 +120,14 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path, embedded::Run
     if (!rr::resolve_runtime_definition(manifest.runtime_input, definition, &error)) {
         throw std::invalid_argument(error);
     }
+    return detail::compose(definition, std::move(parts), std::make_shared<mj::MujocoActuatorPlant>(definition));
+}
 
+} // namespace
+
+std::unique_ptr<HakoRobotRuntime> detail::compose(const rr::RuntimeDefinition& definition,
+    embedded::RuntimeParts parts, std::shared_ptr<mj::MujocoActuatorPlant> plant)
+{
     auto handle = std::make_unique<HakoRobotRuntime>();
     auto ports = detail::make_io_catalog(definition);
     handle->io_catalog.reserve(ports.size());
@@ -130,7 +139,6 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path, embedded::Run
         detail::add_io(*handle, std::make_unique<HakoRobotRuntimeIo>(std::move(port)));
     }
 
-    auto plant = std::make_shared<mj::MujocoActuatorPlant>(definition);
     handle->physics_step_usec = plant->delta_time_usec();
     handle->controller = std::make_shared<detail::DirectController>(definition);
     handle->snapshot = std::make_shared<detail::SnapshotPublisher>();
@@ -165,9 +173,13 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path, embedded::Run
                 return renderer;
             };
         }
+        auto& registry = rr::sensor::sensor_implementation_registry();
+        if (!registry.find_state_provider("reference")) {
+            (void)registry.add_state_provider(HAKO_SENSOR_STATE_PROVIDER_ENTRY(reference)());
+        }
         auto stage = std::make_shared<mj::MujocoSensorStage>(
             plant->model(), plant->data(), definition.sensors, definition.sensor_seed,
-            plant->delta_time_usec(), rr::sensor::sensor_implementation_registry(),
+            plant->delta_time_usec(), registry,
             [plant_ptr = plant.get()](const mj::MujocoSensorStage::RayCasterMount& mount) {
                 return plant_ptr->create_ray_caster(
                     mount.body, mount.position_m, mount.orientation_wxyz, mount.exclude_root_body);
@@ -180,6 +192,8 @@ std::unique_ptr<HakoRobotRuntime> create_runtime(const char* path, embedded::Run
     handle->started = true;
     return handle;
 }
+
+namespace {
 
 void verify_step(
     const HakoRobotRuntime& runtime, const rr::RuntimeStepReport& report,
@@ -221,6 +235,19 @@ int32_t embedded::register_sensor_implementation(
     });
 }
 
+int32_t embedded::register_sensor_state_provider(
+    const hakoniwa::sensor_adapter::SensorStateProvider* provider) noexcept
+{
+    return detail::call([&]() -> int32_t {
+        const std::lock_guard lock(sensor_registry_mutex);
+        if (!rr::sensor::sensor_implementation_registry().add_state_provider(provider)) {
+            return detail::fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT,
+                "invalid or duplicate sensor state provider");
+        }
+        return HAKO_ROBOT_RUNTIME_OK;
+    });
+}
+
 int32_t embedded::creation_error(int32_t code, const char* message) noexcept
 {
     return detail::fail(code, message);
@@ -238,7 +265,8 @@ int32_t embedded::create(const char* manifest_path, RuntimeParts parts, HakoRobo
 
 void hako_robot_runtime_destroy(HakoRobotRuntime* runtime)
 {
-    if (runtime != nullptr && (runtime->destroying || !runtime->active_callbacks.empty())) {
+    if (runtime != nullptr && (runtime->destroying || runtime->in_state
+        || !runtime->active_callbacks.empty())) {
         (void)detail::fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT,
             "cannot destroy a Runtime from its callback");
         return;
@@ -251,6 +279,9 @@ int32_t hako_robot_runtime_reset(HakoRobotRuntime* runtime, uint64_t time_usec)
     return detail::call([&]() -> int32_t {
         auto& handle = detail::checked_pointer(runtime, "runtime handle is required");
         detail::require_mutation_allowed(handle);
+        if (handle.restore != HakoRobotRuntime::Restore::Idle) {
+            throw std::runtime_error("cannot reset during or after a failed restore");
+        }
         if (time_usec > max_time_usec || time_usec % handle.physics_step_usec != 0) {
             return detail::fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT,
                 "reset time must be representable and aligned to the physics step");
@@ -276,6 +307,7 @@ int32_t hako_robot_runtime_step(HakoRobotRuntime* runtime, uint32_t count)
         if (count == 0 || count > (max_time_usec - now) / handle.physics_step_usec) {
             return detail::fail(HAKO_ROBOT_RUNTIME_INVALID_ARGUMENT, "invalid physics step count");
         }
+        handle.stepping = true;
         try {
             if (detail::needs_adapter_steps(handle)) {
                 // External time-dependent adapters see the complete snapshot
@@ -292,9 +324,11 @@ int32_t hako_robot_runtime_step(HakoRobotRuntime* runtime, uint32_t count)
                 verify_step(handle, handle.instance->step_hakoniwa(count), expected);
             }
         } catch (...) {
+            handle.stepping = false;
             handle.faulted = true;
             throw;
         }
+        handle.stepping = false;
         return HAKO_ROBOT_RUNTIME_OK;
     });
 }

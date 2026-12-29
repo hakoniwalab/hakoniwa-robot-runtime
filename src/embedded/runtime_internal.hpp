@@ -2,6 +2,7 @@
 
 #include "embedded/io.hpp"
 #include "runtime/actuator_runtime.hpp"
+#include "hakoniwa/robot_runtime/runtime/state/stateful_part.hpp"
 
 #include <memory>
 #include <optional>
@@ -12,6 +13,14 @@
 #include <utility>
 #include <vector>
 
+namespace hakoniwa::robot_runtime::adapters::mujoco {
+class MujocoActuatorPlant;
+}
+
+namespace hakoniwa::robot_runtime::embedded {
+struct RuntimeParts;
+}
+
 namespace hakoniwa::robot_runtime::embedded::detail {
 
 /** Retains the scalar targets produced by the direct and external adapters. */
@@ -19,6 +28,7 @@ class DirectController final : public runtime::IController {
 public:
     explicit DirectController(const runtime::RuntimeDefinition& definition);
     void set(size_t index, double value);
+    void state(const HakoRobotRuntimeStateIo& io);
 
     std::string_view id() const noexcept override { return "embedded-actuators"; }
     std::string_view source_id() const noexcept override { return {}; }
@@ -45,6 +55,8 @@ public:
     void reset() noexcept override { state_ = {}; }
     void initialize(runtime::RobotState state) { state_ = std::move(state); }
     const runtime::RobotState& state() const noexcept { return state_; }
+    void state(const HakoRobotRuntimeStateIo& io);
+    runtime::RobotState& restored_state() noexcept { return state_; }
 
 private:
     runtime::RobotState state_;
@@ -107,6 +119,10 @@ struct HakoRobotRuntime {
     std::vector<hakoniwa::robot_runtime::embedded::detail::ScalarTarget> staged_targets;
     uint64_t physics_step_usec {};
     bool faulted {false};
+    enum class Restore { Idle, AwaitingLoaded, Failed };
+    Restore restore {Restore::Idle};
+    bool in_state {false};
+    bool stepping {false};
     bool started {false};
     bool destroying {false};
 
@@ -129,6 +145,8 @@ T& checked_runtime(T* handle)
 }
 
 void require_mutation_allowed(const HakoRobotRuntime& runtime);
+std::unique_ptr<HakoRobotRuntime> compose(const runtime::RuntimeDefinition& definition,
+    RuntimeParts parts, std::shared_ptr<adapters::mujoco::MujocoActuatorPlant> plant);
 HakoRobotRuntime& checked_mutable_runtime(HakoRobotRuntime* runtime);
 const HakoRobotRuntimeIo& checked_io(
     const HakoRobotRuntime& runtime, const HakoRobotRuntimeIo* io);

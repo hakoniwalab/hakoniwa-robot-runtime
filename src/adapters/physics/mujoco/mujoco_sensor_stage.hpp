@@ -3,6 +3,7 @@
 #include "runtime/runtime_definition.hpp"
 #include "runtime/sensor/sensor_registry.hpp"
 #include "runtime/sensor/sensor_stage.hpp"
+#include "hakoniwa/robot_runtime/runtime/state/stateful_part.hpp"
 
 #include <array>
 #include <functional>
@@ -77,8 +78,14 @@ namespace hakoniwa::robot_runtime::adapters::mujoco {
  * mj_forward once after mj_step). The rays never hit the subtree of the
  * exclusion root, by default the mount body, so the robot stays visible.
  */
-class MujocoSensorStage final : public runtime::ISensorStage {
+class MujocoSensorStage final : public runtime::ISensorStage, public runtime::IStatefulPart {
 public:
+    const char* state_type() const noexcept override { return "mujoco/sensors"; }
+    std::uint32_t state_version() const noexcept override { return 1; }
+    void state(const HakoRobotRuntimeStateIo& io) override;
+    void sensor_parts(const HakoRobotRuntimeStateParts& parts);
+    void restore_readings(runtime::RobotState& snapshot) const;
+
     /** Mount of a ray caster: body, pose in the body frame, exclusion root. */
     struct RayCasterMount {
         std::string body;

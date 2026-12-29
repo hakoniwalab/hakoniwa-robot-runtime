@@ -1,0 +1,98 @@
+# Class.field reason
+ActuatorRuntime.arbiter_ link
+ActuatorRuntime.directive_controllers_ outside
+ActuatorState.actuator_id set up
+BodyState.body_id set up
+DirectController::Binding.id set up
+DirectController::Binding.type set up
+HakoRobotRuntime.active_callbacks outside
+HakoRobotRuntime.restore outside
+HakoRobotRuntime.destroying outside
+HakoRobotRuntime.faulted outside
+HakoRobotRuntime.in_state outside
+HakoRobotRuntime.io_handles link
+HakoRobotRuntime.physics_step_usec derived
+HakoRobotRuntime.staged_targets derived
+HakoRobotRuntime.started outside
+HakoRobotRuntime.stepping outside
+HakoRobotRuntimeIo.command_max set up
+HakoRobotRuntimeIo.command_min set up
+HakoRobotRuntimeIo.command_type set up
+HakoRobotRuntimeIo.data_type set up
+HakoRobotRuntimeIo.lidar_points derived
+HakoRobotRuntimeIo.lidar_sample derived
+HakoRobotRuntimeIo.rgb_cameras derived
+HakoRobotRuntimeIo.rgb_sample derived
+HakoRobotRuntimeIo.sensor_reader link
+HakoRobotRuntimeIo.staged_input derived
+HakoRobotRuntimeIo.state_index derived
+HakoRobotRuntimeTypedIo.direction derived
+HakoRobotRuntimeTypedIo.port link
+Impl::Binding.actuator link
+Impl::Binding.actuator_id derived
+Impl::Binding.config set up
+Impl::Binding.qpos_address derived
+Impl::Binding.qvel_address derived
+Impl::BodyBinding.joint_id derived
+Impl::BodyBinding.qpos_address derived
+Impl::BodyBinding.qvel_address derived
+Impl::BodyBinding.state_id set up
+MujocoActuatorPlant::Impl.active_person_contacts outside
+MujocoActuatorPlant::Impl.binding_by_id derived
+MujocoActuatorPlant::Impl.bindings set up
+MujocoActuatorPlant::Impl.body_bindings set up
+MujocoActuatorPlant::Impl.delta_time_usec derived
+MujocoActuatorPlant::Impl.initial_body_poses set up
+MujocoActuatorPlant::Impl.mirror_binding_by_id derived
+MujocoActuatorPlant::Impl.next_person_contact_id outside
+MujocoActuatorPlant::Impl.pending_person_contacts outside
+MujocoActuatorPlant::Impl.person_binding_by_name derived
+MujocoActuatorPlant::Impl.person_contact_velocities derived
+MujocoActuatorPlant::Impl.person_terrain_groups_configured outside
+MujocoActuatorPlant::Impl.person_vehicle_by_name derived
+MujocoActuatorPlant::Impl.vehicle_contact_velocities derived
+MujocoActuatorPlant::Impl.world link
+MujocoSensorStage.data_ link
+MujocoSensorStage.needs_dynamics_ derived
+MujocoSensorStage.needs_kinematics_ derived
+MujocoSensorStage.ray_world_ link
+MujocoSensorStage.ray_world_tried_ derived
+MujocoSensorStage.world_ set up
+MujocoSensorStage::Sensor.baro derived
+MujocoSensorStage::Sensor.baro_adapter link
+MujocoSensorStage::Sensor.body_id set up
+MujocoSensorStage::Sensor.depth_camera derived
+MujocoSensorStage::Sensor.depth_camera_adapter link
+MujocoSensorStage::Sensor.dof_address derived
+MujocoSensorStage::Sensor.force_torque derived
+MujocoSensorStage::Sensor.force_torque_adapter link
+MujocoSensorStage::Sensor.gps derived
+MujocoSensorStage::Sensor.gps_adapter link
+MujocoSensorStage::Sensor.imu derived
+MujocoSensorStage::Sensor.imu_adapter link
+MujocoSensorStage::Sensor.joint_adapter link
+MujocoSensorStage::Sensor.joint_id derived
+MujocoSensorStage::Sensor.lidar derived
+MujocoSensorStage::Sensor.lidar_adapter link
+MujocoSensorStage::Sensor.mag derived
+MujocoSensorStage::Sensor.mag_adapter link
+MujocoSensorStage::Sensor.measures_torque derived
+MujocoSensorStage::Sensor.mount_position derived
+MujocoSensorStage::Sensor.mount_rotation derived
+MujocoSensorStage::Sensor.qpos_address derived
+MujocoSensorStage::Sensor.rangefinder derived
+MujocoSensorStage::Sensor.rangefinder_adapter link
+MujocoSensorStage::Sensor.ray_caster link
+MujocoSensorStage::Sensor.renderer link
+MujocoSensorStage::Sensor.rgb_camera derived
+MujocoSensorStage::Sensor.rgb_camera_adapter link
+MujocoSensorStage::Sensor.root_id derived
+MujocoSensorStage::Sensor.touch_adapter link
+MujocoSensorStage::Sensor.touch_force_address derived
+MujocoSensorStage::Sensor.vibration_dofs derived
+MujocoSensorStage::Sensor.vibration_joint_ids derived
+MujocoSensorStage::Sensor.vibration_load derived
+MujocoSensorStage::Sensor.vibration_needs_load derived
+MujocoSensorStage::Sensor.vibration_velocity derived
+SensorReading.mount_name set up
+SensorReading.sensor_name set up

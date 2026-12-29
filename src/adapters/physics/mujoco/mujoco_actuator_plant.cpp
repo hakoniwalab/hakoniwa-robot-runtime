@@ -11,6 +11,7 @@
 #error "A sensor build needs HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER for the world's image renderer"
 #endif
 #include "physics/physics_impl.hpp"
+#include "adapters/physics/mujoco/mujoco_state.hpp"
 
 #include <mujoco/mujoco.h>
 
@@ -216,6 +217,7 @@ public:
         int geom_id {-1};
         /** Model friction before any operation, restored by reset(). */
         std::array<mjtNum, 3> original_friction {};
+        mjtNum restored_friction {};
     };
 
     explicit Impl(const runtime::RuntimeDefinition& definition)
@@ -226,6 +228,9 @@ public:
         if (model == nullptr || world->getData() == nullptr) {
             throw std::runtime_error(
                 "MuJoCo model did not create model/data state");
+        }
+        for (const auto& person : definition.person_initial_poses) {
+            person_names.push_back(person.name);
         }
         delta_time_usec = model_step_usec(model);
         initial_body_poses = definition.initial_body_poses;
@@ -1511,6 +1516,7 @@ public:
     std::vector<PersonVehicleBinding> person_vehicles;
     std::unordered_map<std::string, std::size_t> person_vehicle_by_name;
     std::vector<PersonBinding> person_bindings;
+    std::vector<std::string> person_names;
     std::unordered_map<std::string, std::size_t> person_binding_by_name;
     std::map<PersonContactKey, ActivePersonContact> active_person_contacts;
     std::vector<runtime::PersonContactEvent> pending_person_contacts;
@@ -1543,6 +1549,69 @@ std::uint64_t MujocoActuatorPlant::delta_time_usec() const noexcept
 runtime::RobotState MujocoActuatorPlant::read_state() const
 {
     return impl_->state();
+}
+
+void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
+{
+    auto& m = *model();
+    auto& d = *data();
+    bool ok = supported(io, m, d);
+    for (const auto& person : impl_->person_names) {
+        state::refuse(io, "person " + person + " has motion state");
+        ok = false;
+    }
+    for (const auto& person : impl_->person_bindings) {
+        state::refuse(io, "person " + person.name + " has motion state");
+        ok = false;
+    }
+    for (const auto& mirror : impl_->mirror_bindings) {
+        state::refuse(io, "mirror " + mirror.mirror_id + " has motion state");
+        ok = false;
+    }
+    for (const auto& vehicle : impl_->person_vehicles) {
+        state::refuse(io, "city vehicle " + vehicle.name + " has ride state");
+        ok = false;
+    }
+    if (!ok) {
+        return;
+    }
+    if (d.narena != m.narena) {
+        state::refuse(io, "the model and data have different arena sizes");
+        return;
+    }
+    if (!state::matches(io, "nbuffer", static_cast<std::uint64_t>(d.nbuffer))
+        || !state::matches(io, "narena", static_cast<std::uint64_t>(d.narena))
+        || !state::matches(io, "model", fingerprint(m, impl_->geom_friction_binding_by_name))) {
+        return;
+    }
+    std::vector<std::string> names;
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        names.push_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        auto& binding = impl_->geom_friction_binding_by_name.at(name);
+        auto sliding = m.geom_friction[3 * binding.geom_id];
+        state::value(io, name.c_str(), sliding);
+        if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+            if (!std::isfinite(sliding) || sliding < 0) {
+                state::refuse(io, "invalid sliding friction for " + name);
+                return;
+            }
+            binding.restored_friction = sliding;
+        }
+    }
+    data_state(io, m, d);
+}
+
+void MujocoActuatorPlant::state_loaded()
+{
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        auto* friction = model()->geom_friction + 3 * binding.geom_id;
+        friction[0] = binding.restored_friction;
+        friction[1] = binding.original_friction[1];
+        friction[2] = binding.original_friction[2];
+    }
 }
 
 runtime::RobotState MujocoActuatorPlant::step(

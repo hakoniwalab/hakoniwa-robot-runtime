@@ -34,6 +34,10 @@ struct HakoRobotRuntimeIo {
 
     bool external {false};
     HakoRobotRuntimeIoAdapterV1 adapter {};
+    std::string state_type;
+    uint32_t state_version {};
+    void (*state)(void*, const HakoRobotRuntimeStateIo*) {};
+    void (*state_loaded)(void*) {};
     std::vector<std::byte> retained_input;
     std::vector<std::byte> staged_input;
     uint64_t input_time_usec {};
