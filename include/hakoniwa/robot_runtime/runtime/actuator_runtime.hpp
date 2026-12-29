@@ -99,6 +99,8 @@ public:
     [[nodiscard]] std::vector<ComponentStatus> stop();
 
 private:
+    friend class RuntimeStateAccess;
+
     using ControllerInputMap = std::unordered_map<
         std::string_view,
         std::shared_ptr<const IControllerInput>>;

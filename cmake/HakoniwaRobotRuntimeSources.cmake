@@ -37,6 +37,7 @@ set(HAKO_RUNTIME_EMBEDDED_CREATE_SOURCE "${HAKO_RUNTIME_SRC_DIR}/embedded/create
 set(HAKO_RUNTIME_EMBEDDED_SOURCES
     "${HAKO_RUNTIME_EMBEDDED_CREATE_SOURCE}"
     "${HAKO_RUNTIME_SRC_DIR}/embedded/runtime.cpp"
+    "${HAKO_RUNTIME_SRC_DIR}/embedded/state.cpp"
     "${HAKO_RUNTIME_SRC_DIR}/embedded/runtime_io.cpp"
     "${HAKO_RUNTIME_SRC_DIR}/embedded/io.cpp"
     "${HAKO_RUNTIME_SRC_DIR}/embedded/type_registry.cpp")

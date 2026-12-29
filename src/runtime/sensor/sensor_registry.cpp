@@ -49,6 +49,23 @@ std::set<std::string> SensorImplementationRegistry::names() const
     return result;
 }
 
+bool SensorImplementationRegistry::add_state_provider(const sa::SensorStateProvider* provider)
+{
+    if (!provider || provider->version != sa::kSensorStateProviderVersion
+        || !provider->name || !provider->name[0] || !provider->find) {
+        return false;
+    }
+    const auto [entry, inserted] = state_providers_.emplace(provider->name, provider);
+    return inserted || entry->second == provider;
+}
+
+const sa::SensorStateProvider* SensorImplementationRegistry::find_state_provider(
+    const std::string& name) const
+{
+    const auto found = state_providers_.find(name);
+    return found == state_providers_.end() ? nullptr : found->second;
+}
+
 bool SensorImplementationRegistry::add_host_models(
     const sa::HostModelImplementation* models,
     std::string* error)
@@ -118,6 +135,7 @@ void SensorImplementationRegistry::clear()
     implementations_.clear();
     host_models_.clear();
     ray_caster_provider_ = nullptr;
+    state_providers_.clear();
 }
 
 SensorImplementationRegistry& sensor_implementation_registry()

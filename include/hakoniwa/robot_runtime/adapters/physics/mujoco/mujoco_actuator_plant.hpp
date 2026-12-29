@@ -1,5 +1,7 @@
 #pragma once
 
+#include "hakoniwa/robot_runtime/runtime/state/stateful_part.hpp"
+
 #include "runtime/plant/actuator_plant.hpp"
 #include "runtime/runtime_definition.hpp"
 
@@ -22,8 +24,14 @@ using mjModel = mjModel_;
 namespace hakoniwa::robot_runtime::adapters::mujoco {
 
 /** MuJoCo-backed actuator Plant assembled from a resolved Runtime definition. */
-class MujocoActuatorPlant final : public runtime::IActuatorPlant {
+class MujocoActuatorPlant final : public runtime::IActuatorPlant, public runtime::IStatefulPart {
 public:
+    const char* state_type() const noexcept override { return "mujoco/physics"; }
+    std::uint32_t state_version() const noexcept override { return 1; }
+    void settings(const HakoRobotRuntimeSettings& out) const override;
+    void state(const HakoRobotRuntimeStateIo& io) override;
+    void state_loaded() override;
+
     explicit MujocoActuatorPlant(const runtime::RuntimeDefinition& definition);
     ~MujocoActuatorPlant() override;
 

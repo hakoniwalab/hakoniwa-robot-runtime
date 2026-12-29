@@ -1,4 +1,6 @@
 #include "adapters/physics/mujoco/mujoco_sensor_stage.hpp"
+#include "hakoniwa/robot_runtime/runtime/sensor/sensor_state_io.hpp"
+#include "runtime/state/parts.hpp"
 
 #include <mujoco/mujoco.h>
 
@@ -17,6 +19,13 @@ namespace sa = ::hakoniwa::sensor_adapter;
 
 struct MujocoSensorStage::Sensor {
     std::string name;
+    std::string implementation;
+    std::string type;
+    std::array<double, 3> orientation_deg {};
+    int touch_id {-1};
+    int exclude_body_id {-1};
+    sa::ISensorState* adapter_state {};
+    sa::ISensorState* vibration_state {};
     bool force_torque {false};
     // Joint sensors
     int joint_id {-1};
@@ -207,6 +216,8 @@ MujocoSensorStage::MujocoSensorStage(
         }
         auto sensor = std::make_unique<Sensor>();
         sensor->name = config.name;
+        sensor->type = config.type;
+        sensor->orientation_deg = config.orientation_deg;
         sensor->reading.sensor_name = config.name;
         std::string error;
 
@@ -271,6 +282,7 @@ MujocoSensorStage::MujocoSensorStage(
                     throw std::invalid_argument(owner + ": MJCF joint " + config.mjcf_joint
                         + " is not a slide joint");
                 }
+                sensor->joint_id = id;
                 sensor->qpos_address = model_->jnt_qposadr[id];
             }
             if (setup.provides_force) {
@@ -282,6 +294,7 @@ MujocoSensorStage::MujocoSensorStage(
                     throw std::invalid_argument(owner + ": MJCF sensor " + config.mjcf_touch_sensor
                         + " is not a touch sensor");
                 }
+                sensor->touch_id = id;
                 sensor->touch_force_address = model_->sensor_adr[id];
                 needs_kinematics_ = true;
             }
@@ -504,8 +517,9 @@ MujocoSensorStage::MujocoSensorStage(
                 throw std::invalid_argument(owner
                     + ": a range sensor is mounted on a body (its housing), not on the world");
             }
-            if (!config.exclude_mjcf_body.empty()
-                && mj_name2id(model_, mjOBJ_BODY, config.exclude_mjcf_body.c_str()) <= 0) {
+            sensor->exclude_body_id = config.exclude_mjcf_body.empty() ? body_id
+                : mj_name2id(model_, mjOBJ_BODY, config.exclude_mjcf_body.c_str());
+            if (sensor->exclude_body_id <= 0) {
                 throw std::invalid_argument(owner + ": MJCF body to exclude not found: "
                     + config.exclude_mjcf_body);
             }
@@ -533,6 +547,7 @@ MujocoSensorStage::MujocoSensorStage(
                                   << " refused this world, the world casts rays itself: " << world_error
                                   << std::endl;
                     } else {
+                        ray_provider_ = provider->name;
                         std::cerr << "[INFO] rays are cast by the ray caster provider " << provider->name
                                   << std::endl;
                     }
@@ -630,6 +645,25 @@ MujocoSensorStage::MujocoSensorStage(
         } else {
             throw std::invalid_argument(owner + ": type " + config.type
                 + " is not supported by the MuJoCo sensor stage yet");
+        }
+        sensor->implementation = config.implementation;
+        if (const auto* provider = registry.find_state_provider(config.implementation)) {
+            sa::ISensorAdapter* adapters[] {
+                sensor->joint_adapter.get(), sensor->touch_adapter.get(),
+                sensor->force_torque_adapter.get(), sensor->imu_adapter.get(),
+                sensor->lidar_adapter.get(), sensor->rangefinder_adapter.get(),
+                sensor->depth_camera_adapter.get(), sensor->rgb_camera_adapter.get(),
+                sensor->mag_adapter.get(), sensor->baro_adapter.get(), sensor->gps_adapter.get()
+            };
+            for (auto* adapter : adapters) {
+                if (adapter) {
+                    sensor->adapter_state = provider->find(*adapter);
+                    break;
+                }
+            }
+            if (sensor->vibration && provider->find_vibration) {
+                sensor->vibration_state = provider->find_vibration(*sensor->vibration);
+            }
         }
         sensors_.push_back(std::move(sensor));
     }
@@ -1230,6 +1264,276 @@ void MujocoSensorStage::reset()
         sensor->reading = {};
         sensor->reading.sensor_name = name;
         sensor->reading.mount_name = mount;
+    }
+}
+
+
+namespace {
+
+namespace state = runtime::state;
+
+template<class T, class Visit>
+void payload(const HakoRobotRuntimeStateIo& io, const char* name,
+    std::shared_ptr<const T>& field, Visit visit)
+{
+    bool present = static_cast<bool>(field);
+    if (!state::value(io, name, present)) {
+        if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+            field.reset();
+        }
+        return;
+    }
+    if (state::reads(io)) {
+        T reading;
+        visit(reading);
+        if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+            field = std::make_shared<T>(std::move(reading));
+        }
+    } else {
+        // The I/O contract only reads immutable samples in these modes.
+        visit(const_cast<T&>(*field));
+    }
+}
+
+constexpr std::uint64_t max_pixels = 16 * 1024 * 1024;
+
+void scan_state(const HakoRobotRuntimeStateIo& io, runtime::LidarScanReading& scan)
+{
+    state::value(io, "angle_min", scan.angle_min);
+    state::value(io, "angle_max", scan.angle_max);
+    state::value(io, "angle_increment", scan.angle_increment);
+    state::value(io, "vertical_angle_min", scan.vertical_angle_min);
+    state::value(io, "vertical_angle_max", scan.vertical_angle_max);
+    state::value(io, "vertical_angle_increment", scan.vertical_angle_increment);
+    const auto h = state::value(io, "horizontal_count", scan.horizontal_count, max_pixels);
+    const auto v = state::value(io, "vertical_count", scan.vertical_count, h ? max_pixels / h : 0);
+    const auto cells = h * v;
+    state::value(io, "time_increment", scan.time_increment);
+    state::value(io, "scan_time", scan.scan_time);
+    state::value(io, "range_min", scan.range_min);
+    state::value(io, "range_max", scan.range_max);
+    const auto ranges = state::list(io, "ranges", scan.ranges, cells);
+    const auto intensities = state::list(io, "intensities", scan.intensities, cells);
+    if (!cells || (ranges && ranges != cells) || (intensities && intensities != cells)) {
+        state::refuse(io, "the scan dimensions do not match its grids");
+    }
+    std::uint64_t count = scan.points.size();
+    count = state::value(io, "points", count, cells);
+    if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+        scan.points.resize(count);
+    }
+    for (std::size_t i = 0; i < count; ++i) {
+        runtime::LidarPointReading unused;
+        auto& point = io.mode == HAKO_ROBOT_RUNTIME_STATE_CHECK ? unused : scan.points[i];
+        state::value(io, "x", point.x);
+        state::value(io, "y", point.y);
+        state::value(io, "z", point.z);
+        state::value(io, "intensity", point.intensity);
+        state::value(io, "ring", point.ring, v ? std::min<std::uint64_t>(v - 1, UINT16_MAX) : 0);
+        state::value(io, "time_offset", point.time_offset);
+    }
+}
+
+void camera_state(const HakoRobotRuntimeStateIo& io, runtime::CameraInfoReading& info)
+{
+    state::value(io, "info_width", info.width, max_pixels);
+    state::value(io, "info_height", info.height, max_pixels);
+    state::text(io, "distortion_model", info.distortion_model, 256);
+    state::list(io, "d", info.d, 1024);
+    io.bytes(io.context, "k", info.k.data(), sizeof(info.k));
+    io.bytes(io.context, "r", info.r.data(), sizeof(info.r));
+    io.bytes(io.context, "p", info.p.data(), sizeof(info.p));
+}
+
+template<class Image>
+std::uint64_t image_size(const HakoRobotRuntimeStateIo& io, Image& image, std::uint64_t remaining)
+{
+    const auto width = state::value(io, "width", image.width, remaining);
+    const auto height = state::value(io, "height", image.height, width ? remaining / width : 0);
+    if (!width || !height) {
+        state::refuse(io, "the image has no pixels");
+    }
+    return width * height;
+}
+
+void reading_state(const HakoRobotRuntimeStateIo& io, runtime::SensorReading& reading)
+{
+    state::value(io, "has_sample", reading.has_sample);
+    state::value(io, "updated", reading.updated);
+    state::value(io, "sample_time_usec", reading.sample_time_usec, INT64_MAX);
+    state::value(io, "position", reading.position);
+    state::value(io, "velocity", reading.velocity);
+    state::value(io, "has_effort", reading.has_effort);
+    state::value(io, "effort", reading.effort);
+    state::value(io, "has_wrench", reading.has_wrench);
+    io.bytes(io.context, "force", reading.force.data(), sizeof(reading.force));
+    io.bytes(io.context, "torque", reading.torque.data(), sizeof(reading.torque));
+    state::value(io, "has_imu", reading.has_imu);
+    io.bytes(io.context, "angular_velocity", reading.angular_velocity.data(), sizeof(reading.angular_velocity));
+    io.bytes(io.context, "linear_acceleration", reading.linear_acceleration.data(), sizeof(reading.linear_acceleration));
+    payload(io, "scan", reading.scan, [&](auto& scan) { scan_state(io, scan); });
+    state::value(io, "has_range", reading.has_range);
+    state::value(io, "radiation_type", reading.range.radiation_type, 2);
+    state::value(io, "field_of_view", reading.range.field_of_view);
+    state::value(io, "min_range", reading.range.min_range);
+    state::value(io, "max_range", reading.range.max_range);
+    state::value(io, "range", reading.range.range);
+    state::value(io, "variance", reading.range.variance);
+    state::value(io, "has_touch", reading.has_touch);
+    state::value(io, "pressed", reading.pressed);
+    state::value(io, "has_force", reading.has_force);
+    state::value(io, "contact_force", reading.contact_force);
+    state::value(io, "has_magnetic_field", reading.has_magnetic_field);
+    io.bytes(io.context, "magnetic_field_nT", reading.magnetic_field_nT.data(), sizeof(reading.magnetic_field_nT));
+    state::value(io, "has_pressure", reading.has_pressure);
+    state::value(io, "pressure_pa", reading.pressure_pa);
+    payload(io, "rgb_images", reading.rgb_images, [&](auto& rig) {
+        std::uint64_t count = rig.cameras.size();
+        count = state::value(io, "cameras", count, 256);
+        if (!count) {
+            state::refuse(io, "the rig has no cameras");
+        }
+        if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+            rig.cameras.resize(count);
+        }
+        auto remaining = max_pixels;
+        for (std::size_t i = 0; i < count; ++i) {
+            runtime::RgbCameraImageReading unused;
+            auto& camera = io.mode == HAKO_ROBOT_RUNTIME_STATE_CHECK ? unused : rig.cameras[i];
+            state::text(io, "camera_name", camera.camera_name, 4096);
+            const auto pixels = image_size(io, camera, remaining);
+            remaining -= pixels;
+            if (state::list(io, "rgb", camera.rgb, pixels * 3) != pixels * 3) {
+                state::refuse(io, "the RGB buffer does not match the image");
+            }
+            camera_state(io, camera.info);
+        }
+    });
+    payload(io, "depth_image", reading.depth_image, [&](auto& image) {
+        const auto pixels = image_size(io, image, max_pixels);
+        state::value(io, "planar", image.planar);
+        const auto count = state::list(io, "depths", image.depths, pixels);
+        if (count && count != pixels) {
+            state::refuse(io, "the depth buffer does not match the image");
+        }
+        camera_state(io, image.info);
+    });
+    state::value(io, "has_fix", reading.has_fix);
+    state::value(io, "latitude_deg", reading.fix.latitude_deg);
+    state::value(io, "longitude_deg", reading.fix.longitude_deg);
+    state::value(io, "altitude_m", reading.fix.altitude_m);
+    io.bytes(io.context, "velocity_nwu", reading.fix.velocity_nwu.data(), sizeof(reading.fix.velocity_nwu));
+    state::value(io, "horizontal_accuracy_m", reading.fix.horizontal_accuracy_m);
+    state::value(io, "vertical_accuracy_m", reading.fix.vertical_accuracy_m);
+    state::value(io, "fix_type", reading.fix.fix_type, 3);
+}
+
+} // namespace
+
+void MujocoSensorStage::settings(const HakoRobotRuntimeSettings& out) const
+{
+    state::setting(out, "world.has_origin", world_.has_origin);
+    state::setting(out, "world.latitude_deg", world_.latitude_deg);
+    state::setting(out, "world.longitude_deg", world_.longitude_deg);
+    state::setting(out, "world.altitude_m", world_.altitude_m);
+    state::setting(out, "world.has_magnetic_field", world_.has_magnetic_field);
+    state::setting(out, "world.magnetic_intensity_nT", world_.magnetic_intensity_nT);
+    state::setting(out, "world.magnetic_declination_deg", world_.magnetic_declination_deg);
+    state::setting(out, "world.magnetic_inclination_deg", world_.magnetic_inclination_deg);
+    state::setting(out, "world.sea_level_pressure_pa", world_.sea_level_pressure_pa);
+    state::setting(out, "world.sea_level_temperature_c", world_.sea_level_temperature_c);
+    state::setting(out, "ray_provider", ray_provider_);
+    out.count(out.context, "sensors", sensors_.size());
+    for (std::size_t i = 0; i < sensors_.size(); ++i) {
+        const auto& sensor = *sensors_[i];
+        const auto prefix = "sensors." + std::to_string(i);
+        state::setting(out, (prefix + ".type").c_str(), sensor.type);
+        state::setting(out, (prefix + ".implementation").c_str(), sensor.implementation);
+        state::setting(out, (prefix + ".body_id").c_str(), sensor.body_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), sensor.joint_id);
+        state::setting(out, (prefix + ".touch_id").c_str(), sensor.touch_id);
+        state::setting(out, (prefix + ".exclude_body_id").c_str(), sensor.exclude_body_id);
+        state::setting(out, (prefix + ".measures_torque").c_str(), sensor.measures_torque);
+        for (std::size_t j = 0; j < 3; ++j) {
+            state::setting(out, (prefix + ".position_m." + std::to_string(j)).c_str(), sensor.mount_position[j]);
+            state::setting(out, (prefix + ".orientation_deg." + std::to_string(j)).c_str(), sensor.orientation_deg[j]);
+        }
+        const auto joints = prefix + ".vibration_joints";
+        out.count(out.context, joints.c_str(), sensor.vibration_joint_ids.size());
+        for (std::size_t j = 0; j < sensor.vibration_joint_ids.size(); ++j) {
+            state::setting(out, (joints + "." + std::to_string(j)).c_str(), sensor.vibration_joint_ids[j]);
+        }
+    }
+}
+
+void MujocoSensorStage::state(const HakoRobotRuntimeStateIo& io)
+{
+    if (!state::matches(io, "sensors", sensors_.size())) {
+        return;
+    }
+    const auto steps = state::value(io, "steps", steps_, UINT64_MAX / 1000 / physics_step_usec_);
+    state::value(io, "first_step_time_usec", first_step_time_usec_,
+        steps ? INT64_MAX - (steps - 1) * physics_step_usec_ : 0);
+    const auto previous = state::value(io, "has_previous_qvel", has_previous_qvel_);
+    const auto count = state::list(io, "previous_qvel", previous_qvel_, previous ? model_->nv : 0);
+    if (previous != (steps != 0) || count != (previous ? static_cast<std::size_t>(model_->nv) : 0)) {
+        state::refuse(io, "the velocity history does not match the sensor steps");
+    }
+    for (auto& sensor : sensors_) {
+        state::value(io, "gyro_sampled", sensor->gyro_sampled);
+        state::value(io, "accel_sampled", sensor->accel_sampled);
+    }
+}
+
+void MujocoSensorStage::sensor_parts(const HakoRobotRuntimeStateParts& parts)
+{
+    for (auto& sensor : sensors_) {
+        const auto visit = [&](const std::string& name, sa::ISensorState* object, bool reading) {
+            if (!object) {
+                const auto reason = "implementation " + sensor->implementation + " provides no state for " + name;
+                parts.refuse(parts.context, "sensor", name.c_str(), reason.c_str());
+                return;
+            }
+            const auto info = object->info();
+            if (!info.type || !info.type[0] || !info.version) {
+                const auto reason = "implementation " + sensor->implementation + " has invalid state information";
+                parts.refuse(parts.context, "sensor", name.c_str(), reason.c_str());
+                return;
+            }
+            state::settings(parts, "sensor", name.c_str(), [&](const auto& out) {
+                runtime::SensorSettings adapter(out);
+                object->settings(adapter);
+            });
+            state::part(parts, "sensor", name.c_str(), info.type, info.version,
+                [&](const auto& io) {
+                    runtime::SensorStateIo adapter(io);
+                    object->state(adapter);
+                    if (reading) {
+                        reading_state(io, sensor->reading);
+                    }
+                }, [&] { object->loaded(); });
+            if (info.noise) {
+                state::part(parts, "noise", name.c_str(), info.type, info.version,
+                    [&](const auto& io) {
+                        runtime::SensorStateIo adapter(io);
+                        object->noise(adapter);
+                    }, [] {});
+            }
+        };
+        visit(sensor->name, sensor->adapter_state, true);
+        if (sensor->vibration) {
+            visit(sensor->name + "/vibration", sensor->vibration_state, false);
+        }
+    }
+}
+
+void MujocoSensorStage::restore_readings(runtime::RobotState& snapshot) const
+{
+    snapshot.sensor_readings.clear();
+    if (steps_) {
+        for (const auto& sensor : sensors_) {
+            snapshot.sensor_readings.push_back(sensor->reading);
+        }
     }
 }
 

@@ -48,6 +48,7 @@ configure_file(cmake/embedded_sensor_catalog.hpp.in
     "${CMAKE_CURRENT_BINARY_DIR}/generated/embedded_sensor_catalog.hpp" @ONLY)
 
 add_library(hakoniwa_robot_runtime SHARED
+    "${HAKONIWA_SENSOR_ADAPTER_ROOT}/src/reference/reference_implementation.cpp"
     ${HAKO_RUNTIME_EMBEDDED_SOURCES}
     ${HAKO_RUNTIME_ACTUATOR_LOOP_SOURCES}
     ${HAKO_RUNTIME_ACTUATOR_MANIFEST_SOURCES}
@@ -96,8 +97,15 @@ install(FILES
     include/hakoniwa/robot_runtime/embedded/runtime.h
     include/hakoniwa/robot_runtime/embedded/types.h
     include/hakoniwa/robot_runtime/embedded/io_extension.h
+    include/hakoniwa/robot_runtime/embedded/state.h
     include/hakoniwa/robot_runtime/embedded/sensor_implementation.hpp
     DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/embedded)
+install(FILES include/hakoniwa/robot_runtime/runtime/state/stateful_part.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/runtime/state)
+install(FILES include/hakoniwa/robot_runtime/runtime/sensor/sensor_state_io.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/runtime/sensor)
+install(FILES include/hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/hakoniwa/robot_runtime/adapters/physics/mujoco)
 install(EXPORT hakoniwa_robot_runtime_targets
     FILE hakoniwa_robot_runtime-config.cmake
     NAMESPACE hakoniwa::
@@ -113,9 +121,11 @@ if(PROJECT_IS_TOP_LEVEL)
         # The composition API is internal to the built library.
         get_target_property(embedded_sources hakoniwa_robot_runtime SOURCES)
         add_executable(hako-embedded-parts-test tests/test_embedded_parts.cpp ${embedded_sources})
+        add_executable(hako-embedded-state-test tests/test_embedded_state.cpp
+            ${embedded_sources} ${HAKO_RUNTIME_PLANT_DIRECTIVE_MANIFEST_SOURCES})
         add_executable(hako-embedded-mirror-test tests/test_embedded_mirror.cpp
             ${embedded_sources} ${HAKO_RUNTIME_PLANT_DIRECTIVE_MANIFEST_SOURCES})
-        foreach(target hako-embedded-parts-test hako-embedded-mirror-test)
+        foreach(target hako-embedded-parts-test hako-embedded-mirror-test hako-embedded-state-test)
             target_compile_features(${target} PRIVATE cxx_std_20)
             foreach(property COMPILE_DEFINITIONS INCLUDE_DIRECTORIES LINK_LIBRARIES BUILD_RPATH)
                 get_target_property(value hakoniwa_robot_runtime ${property})
@@ -125,6 +135,32 @@ if(PROJECT_IS_TOP_LEVEL)
         set(embedded_fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded")
         add_test(NAME embedded-parts COMMAND hako-embedded-parts-test
             "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/parts-camera")
+        target_compile_definitions(hako-embedded-state-test PRIVATE ${HAKO_RUNTIME_PLANT_DIRECTIVE_DEFINE}=1)
+        add_test(NAME embedded-state COMMAND hako-embedded-state-test
+            "${CMAKE_CURRENT_BINARY_DIR}/embedded-state")
+        # The headers alone, as a program without the Runtime uses them, also in C++17.
+        add_executable(hako-mujoco-state-test tests/test_mujoco_state.cpp)
+        set_target_properties(hako-mujoco-state-test PROPERTIES CXX_STANDARD 17 CXX_STANDARD_REQUIRED ON)
+        target_include_directories(hako-mujoco-state-test PRIVATE include)
+        foreach(property LINK_LIBRARIES BUILD_RPATH)
+            get_target_property(value hakoniwa_robot_runtime ${property})
+            set_property(TARGET hako-mujoco-state-test PROPERTY ${property} "${value}")
+        endforeach()
+        add_test(NAME mujoco-state COMMAND hako-mujoco-state-test)
+        find_package(Python3 COMPONENTS Interpreter REQUIRED)
+        set(state_target hako-embedded-state-test)
+        set(state_flags "${CMAKE_CXX_FLAGS} -std=c++20")
+        foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
+            string(APPEND state_flags " $<$<CONFIG:${config}>:${CMAKE_CXX_FLAGS_${config}}>")
+        endforeach()
+        string(APPEND state_flags
+            " -D$<JOIN:$<TARGET_PROPERTY:${state_target},COMPILE_DEFINITIONS>, -D>"
+            " -I\"$<JOIN:$<TARGET_PROPERTY:${state_target},INCLUDE_DIRECTORIES>,\" -I\">\""
+            " $<JOIN:$<TARGET_PROPERTY:${state_target},COMPILE_OPTIONS>, >")
+        add_test(NAME state-fields COMMAND "${Python3_EXECUTABLE}"
+            "${CMAKE_CURRENT_SOURCE_DIR}/tools/state_fields.py"
+            "${CMAKE_CXX_COMPILER}" "--compiler-id=${CMAKE_CXX_COMPILER_ID}" "--flags=${state_flags}")
+        set_tests_properties(state-fields PROPERTIES SKIP_RETURN_CODE 77)
         target_compile_definitions(hako-embedded-mirror-test PRIVATE ${HAKO_RUNTIME_PLANT_DIRECTIVE_DEFINE}=1)
         add_test(NAME embedded-mirror COMMAND hako-embedded-mirror-test
             "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/mirror")

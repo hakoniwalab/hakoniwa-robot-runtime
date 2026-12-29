@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.21)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../cmake/HakoniwaRobotRuntimeSources.cmake")
 
+if(NOT "${HAKO_RUNTIME_SRC_DIR}/embedded/state.cpp" IN_LIST HAKO_RUNTIME_EMBEDDED_SOURCES)
+    message(FATAL_ERROR "Embedded Runtime must include state.cpp")
+endif()
+
 file(GLOB_RECURSE source_files LIST_DIRECTORIES FALSE "${HAKO_RUNTIME_SRC_DIR}/*.cpp")
 get_cmake_property(variables VARIABLES)
 set(listed_sources)

@@ -326,7 +326,7 @@ namespace hakoniwa::robot_runtime::embedded::detail {
 
 void require_mutation_allowed(const HakoRobotRuntime& runtime)
 {
-    if (runtime.destroying || !runtime.active_callbacks.empty()) {
+    if (runtime.destroying || runtime.in_state || !runtime.active_callbacks.empty()) {
         throw std::invalid_argument("mutating a Runtime from its callback is not allowed");
     }
 }
@@ -513,7 +513,8 @@ int32_t hako_robot_runtime_register_io(
         auto& result = checked_pointer(out, "I/O handle output is required");
         result = nullptr;
         auto& handle = checked_mutable_runtime(runtime);
-        if (adapter_size != sizeof(HakoRobotRuntimeIoAdapterV1)) {
+        if (adapter_size != sizeof(HakoRobotRuntimeIoAdapterV1)
+            && adapter_size != sizeof(HakoRobotRuntimeIoAdapterV2)) {
             return fail(HAKO_ROBOT_RUNTIME_SIZE_MISMATCH, "I/O adapter descriptor size does not match");
         }
         const auto& descriptor = checked_pointer(adapter, "I/O adapter is required");
@@ -541,6 +542,16 @@ int32_t hako_robot_runtime_register_io(
         io->data_size = type->byte_size;
         io->external = true;
         io->adapter = descriptor;
+        if (adapter_size == sizeof(HakoRobotRuntimeIoAdapterV2)) {
+            const auto& v2 = *reinterpret_cast<const HakoRobotRuntimeIoAdapterV2*>(adapter);
+            if (v2.state_type != nullptr) {
+                io->state_type = v2.state_type;
+            }
+            io->state_version = v2.state_version;
+            io->state = v2.state;
+            io->state_loaded = v2.state_loaded;
+            io->settings = v2.settings;
+        }
         io->adapter.name = io->name.c_str();
         if (descriptor.update != nullptr && type->layout == HAKO_ROBOT_RUNTIME_DATA_FIXED) {
             // Reserve both buffers while configuring a fixed-size retained input.

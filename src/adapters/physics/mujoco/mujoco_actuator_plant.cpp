@@ -11,6 +11,8 @@
 #error "A sensor build needs HAKO_MUJOCO_ROBOTS_ENABLE_IMAGE_RENDERER for the world's image renderer"
 #endif
 #include "physics/physics_impl.hpp"
+#include "hakoniwa/robot_runtime/adapters/physics/mujoco/mujoco_state.hpp"
+#include "runtime/state/parts.hpp"
 
 #include <mujoco/mujoco.h>
 
@@ -29,6 +31,8 @@
 #include <vector>
 
 namespace hakoniwa::robot_runtime::adapters::mujoco {
+
+namespace state = runtime::state;
 namespace {
 
 int require_named_id(
@@ -125,6 +129,7 @@ public:
         int qpos_address {-1};
         int qvel_address {-1};
         int actuator_id {-1};
+        int joint_id {-1};
     };
 
     struct BodyBinding {
@@ -216,6 +221,7 @@ public:
         int geom_id {-1};
         /** Model friction before any operation, restored by reset(). */
         std::array<mjtNum, 3> original_friction {};
+        mjtNum restored_friction {};
     };
 
     explicit Impl(const runtime::RuntimeDefinition& definition)
@@ -226,6 +232,9 @@ public:
         if (model == nullptr || world->getData() == nullptr) {
             throw std::runtime_error(
                 "MuJoCo model did not create model/data state");
+        }
+        for (const auto& person : definition.person_initial_poses) {
+            person_names.push_back(person.name);
         }
         delta_time_usec = model_step_usec(model);
         initial_body_poses = definition.initial_body_poses;
@@ -285,6 +294,7 @@ public:
                 mjOBJ_JOINT,
                 config.joint_name,
                 "joint");
+            binding.joint_id = joint_id;
             binding.qpos_address = model->jnt_qposadr[joint_id];
             binding.qvel_address = model->jnt_dofadr[joint_id];
             binding.actuator_id = require_named_id(
@@ -1511,6 +1521,7 @@ public:
     std::vector<PersonVehicleBinding> person_vehicles;
     std::unordered_map<std::string, std::size_t> person_vehicle_by_name;
     std::vector<PersonBinding> person_bindings;
+    std::vector<std::string> person_names;
     std::unordered_map<std::string, std::size_t> person_binding_by_name;
     std::map<PersonContactKey, ActivePersonContact> active_person_contacts;
     std::vector<runtime::PersonContactEvent> pending_person_contacts;
@@ -1543,6 +1554,113 @@ std::uint64_t MujocoActuatorPlant::delta_time_usec() const noexcept
 runtime::RobotState MujocoActuatorPlant::read_state() const
 {
     return impl_->state();
+}
+
+void MujocoActuatorPlant::settings(const HakoRobotRuntimeSettings& out) const
+{
+    out.count(out.context, "actuators", impl_->bindings.size());
+    for (std::size_t i = 0; i < impl_->bindings.size(); ++i) {
+        const auto& binding = impl_->bindings[i];
+        const auto prefix = "actuators." + std::to_string(i);
+        state::setting(out, (prefix + ".id").c_str(), binding.config.component_id);
+        state::setting(out, (prefix + ".actuator_id").c_str(), binding.actuator_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), binding.joint_id);
+        state::setting(out, (prefix + ".command_type").c_str(), binding.config.command_type);
+        state::setting(out, (prefix + ".minimum").c_str(), binding.config.limits.minimum);
+        state::setting(out, (prefix + ".maximum").c_str(), binding.config.limits.maximum);
+    }
+    out.count(out.context, "bodies", impl_->body_bindings.size());
+    for (std::size_t i = 0; i < impl_->body_bindings.size(); ++i) {
+        const auto& body = impl_->body_bindings[i];
+        const auto prefix = "bodies." + std::to_string(i);
+        state::setting(out, (prefix + ".state_id").c_str(), body.state_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), body.joint_id);
+    }
+    out.count(out.context, "mirrors", impl_->mirror_bindings.size());
+    for (std::size_t i = 0; i < impl_->mirror_bindings.size(); ++i) {
+        const auto& mirror = impl_->mirror_bindings[i];
+        const auto prefix = "mirrors." + std::to_string(i);
+        state::setting(out, (prefix + ".id").c_str(), mirror.mirror_id);
+        state::setting(out, (prefix + ".joint_id").c_str(), mirror.joint_id);
+        out.count(out.context, (prefix + ".contacts").c_str(), mirror.contact_bodies.size());
+        for (std::size_t j = 0; j < mirror.contact_bodies.size(); ++j) {
+            const auto& contact = mirror.contact_bodies[j];
+            const auto key = prefix + ".contacts." + std::to_string(j);
+            state::setting(out, (key + ".id").c_str(), contact.body_id);
+            state::setting(out, (key + ".body_id").c_str(), contact.root_body_id);
+        }
+    }
+    std::vector<int> geoms;
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        geoms.push_back(binding.geom_id);
+    }
+    std::sort(geoms.begin(), geoms.end());
+    out.count(out.context, "friction", geoms.size());
+    for (std::size_t i = 0; i < geoms.size(); ++i) {
+        state::setting(out, ("friction." + std::to_string(i)).c_str(), geoms[i]);
+    }
+}
+
+void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
+{
+    auto& m = *model();
+    auto& d = *data();
+    bool ok = mujoco_state::supported(io, m, d);
+    for (const auto& person : impl_->person_names) {
+        state::refuse(io, "person " + person + " has motion state");
+        ok = false;
+    }
+    for (const auto& person : impl_->person_bindings) {
+        state::refuse(io, "person " + person.name + " has motion state");
+        ok = false;
+    }
+    for (const auto& vehicle : impl_->person_vehicles) {
+        state::refuse(io, "city vehicle " + vehicle.name + " has ride state");
+        ok = false;
+    }
+    if (!ok) {
+        return;
+    }
+    if (d.narena != m.narena) {
+        state::refuse(io, "the model and data have different arena sizes");
+        return;
+    }
+    std::vector<mjtNum> friction(m.geom_friction, m.geom_friction + 3 * m.ngeom);
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        std::copy(binding.original_friction.begin(), binding.original_friction.end(),
+            friction.begin() + 3 * binding.geom_id);
+    }
+    if (!mujoco_state::same_model(io, m, d, friction.data())) {
+        return;
+    }
+    std::vector<std::string> names;
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        names.push_back(name);
+    }
+    std::sort(names.begin(), names.end());
+    for (const auto& name : names) {
+        auto& binding = impl_->geom_friction_binding_by_name.at(name);
+        auto sliding = m.geom_friction[3 * binding.geom_id];
+        state::value(io, name.c_str(), sliding);
+        if (io.mode == HAKO_ROBOT_RUNTIME_STATE_LOAD) {
+            if (!std::isfinite(sliding) || sliding < 0) {
+                state::refuse(io, "invalid sliding friction for " + name);
+                return;
+            }
+            binding.restored_friction = sliding;
+        }
+    }
+    mujoco_state::data_state(io, m, d);
+}
+
+void MujocoActuatorPlant::state_loaded()
+{
+    for (const auto& [name, binding] : impl_->geom_friction_binding_by_name) {
+        auto* friction = model()->geom_friction + 3 * binding.geom_id;
+        friction[0] = binding.restored_friction;
+        friction[1] = binding.original_friction[1];
+        friction[2] = binding.original_friction[2];
+    }
 }
 
 runtime::RobotState MujocoActuatorPlant::step(
