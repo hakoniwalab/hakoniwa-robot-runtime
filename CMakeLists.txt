@@ -115,7 +115,8 @@ if(PROJECT_IS_TOP_LEVEL)
         # The composition API is internal to the built library.
         get_target_property(embedded_sources hakoniwa_robot_runtime SOURCES)
         add_executable(hako-embedded-parts-test tests/test_embedded_parts.cpp ${embedded_sources})
-        add_executable(hako-embedded-state-test tests/test_embedded_state.cpp ${embedded_sources})
+        add_executable(hako-embedded-state-test tests/test_embedded_state.cpp
+            ${embedded_sources} ${HAKO_RUNTIME_PLANT_DIRECTIVE_MANIFEST_SOURCES})
         add_executable(hako-embedded-mirror-test tests/test_embedded_mirror.cpp
             ${embedded_sources} ${HAKO_RUNTIME_PLANT_DIRECTIVE_MANIFEST_SOURCES})
         foreach(target hako-embedded-parts-test hako-embedded-mirror-test hako-embedded-state-test)
@@ -128,10 +129,11 @@ if(PROJECT_IS_TOP_LEVEL)
         set(embedded_fixture "${CMAKE_CURRENT_SOURCE_DIR}/tests/fixtures/embedded")
         add_test(NAME embedded-parts COMMAND hako-embedded-parts-test
             "${embedded_fixture}" "${CMAKE_CURRENT_BINARY_DIR}/parts-camera")
+        target_compile_definitions(hako-embedded-state-test PRIVATE ${HAKO_RUNTIME_PLANT_DIRECTIVE_DEFINE}=1)
         add_test(NAME embedded-state COMMAND hako-embedded-state-test
             "${CMAKE_CURRENT_BINARY_DIR}/embedded-state")
         find_package(Python3 COMPONENTS Interpreter REQUIRED)
-        set(state_target hakoniwa_robot_runtime)
+        set(state_target hako-embedded-state-test)
         set(state_flags "${CMAKE_CXX_FLAGS} -std=c++20")
         foreach(config DEBUG RELEASE RELWITHDEBINFO MINSIZEREL)
             string(APPEND state_flags " $<$<CONFIG:${config}>:${CMAKE_CXX_FLAGS_${config}}>")

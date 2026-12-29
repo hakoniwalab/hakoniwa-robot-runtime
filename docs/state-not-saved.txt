@@ -44,6 +44,7 @@ MujocoActuatorPlant::Impl.body_bindings set up
 MujocoActuatorPlant::Impl.delta_time_usec derived
 MujocoActuatorPlant::Impl.initial_body_poses set up
 MujocoActuatorPlant::Impl.mirror_binding_by_id derived
+MujocoActuatorPlant::Impl.mirror_bindings set up
 MujocoActuatorPlant::Impl.next_person_contact_id outside
 MujocoActuatorPlant::Impl.pending_person_contacts outside
 MujocoActuatorPlant::Impl.person_binding_by_name derived
@@ -94,5 +95,6 @@ MujocoSensorStage::Sensor.vibration_joint_ids derived
 MujocoSensorStage::Sensor.vibration_load derived
 MujocoSensorStage::Sensor.vibration_needs_load derived
 MujocoSensorStage::Sensor.vibration_velocity derived
+RobotState.mirror_contacts derived
 SensorReading.mount_name set up
 SensorReading.sensor_name set up

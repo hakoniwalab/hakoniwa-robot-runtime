@@ -9,6 +9,7 @@
 
 #include <array>
 #include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -16,6 +17,7 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 #include <unistd.h>
 
@@ -44,6 +46,19 @@ void append(Bytes& bytes, const void* data, std::size_t size)
     if (size) {
         const auto* begin = static_cast<const unsigned char*>(data);
         bytes.insert(bytes.end(), begin, begin + size);
+    }
+}
+
+template<class T>
+void append_array(Bytes& bytes, const T* data, std::size_t count)
+{
+    append(bytes, data, count * sizeof(T));
+    if constexpr (std::is_same_v<T, mjContact>) {
+        // The end of a contact is padding, which nothing sets.
+        constexpr auto end = offsetof(mjContact, efc_address) + sizeof(int);
+        for (std::size_t i = 0; i < count; ++i) {
+            std::fill_n(bytes.end() - (count - i) * sizeof(T) + end, sizeof(T) - end, 0);
+        }
     }
 }
 
@@ -215,9 +230,11 @@ struct Drive final : rr::IController, rr::IStatefulPart {
     std::uint32_t state_version() const noexcept override { return 1; }
     void state(const HakoRobotRuntimeStateIo& io) override { rr::state::value(io, "ticks", ticks); }
     rr::ControllerOutput update(std::shared_ptr<const rr::IControllerInput>,
-        const rr::RobotState&, const rr::RuntimeStepContext& context) override
+        const rr::RobotState& state, const rr::RuntimeStepContext& context) override
     {
         rr::ControllerOutput out {"drive", {"drive", rr::ComponentState::Ready, {}}, {}};
+        // Made from the restored physics.
+        ticks += state.mirror_contacts.size();
         if (++ticks % 29 == 1) {
             out.operations.surface_frictions.push_back(
                 {{"floor"}, 0.1 + (ticks % 7) * 0.1, context.simulation_time_usec});
@@ -275,6 +292,12 @@ void fixtures(const fs::path& root)
     <body name="sleeper" pos="0 1 .1" sleep="init">
       <freejoint name="free"/><geom type="box" size=".1 .1 .1" mass="1"/>
     </body>
+    <body name="carrier" pos="0 3 .1">
+      <freejoint name="carrier_free"/><geom type="box" size=".2 .2 .1" mass="1"/>
+    </body>
+    <body name="cargo" pos="0 3 .26">
+      <freejoint name="cargo_free"/><geom type="box" size=".05 .05 .05" mass=".1"/>
+    </body>
   </worldbody>
   <actuator><motor name="motor" joint="hinge"/></actuator>
   <sensor><touch name="force" site="pad"/></sensor>
@@ -313,6 +336,11 @@ struct Simulation {
         body.component_id = "body";
         body.bodies.push_back({.state_id = "body/sleeper", .mjcf_freejoint = "free"});
         def.multi_dof_state_outputs.push_back(body);
+        rr::RuntimeMirrorBodyConfig cargo;
+        cargo.mirror_id = "cargo";
+        cargo.mjcf_freejoint = "cargo_free";
+        cargo.contact_bodies.push_back({"carrier", "carrier_free"});
+        def.mirror_bodies.push_back(cargo);
         def.sensors.push_back({.name = "touch", .type = "touch",
             .implementation = unsupported ? "unregistered" : "reference",
             .definition_path = (root / "touch.json").string(), .mjcf_touch_sensor = "force"});
@@ -408,7 +436,7 @@ struct Simulation {
 #undef MJ_D
 #define MJ_M(name) m->name
 #define MJ_D(name) d->name
-#define X(type, name, rows, cols) if (d->name) append(result, d->name, sizeof(type) * (rows) * (cols));
+#define X(type, name, rows, cols) if (d->name) append_array(result, d->name, (rows) * (cols));
         MJDATA_ARENA_POINTERS
 #undef X
 #undef MJ_M
@@ -583,6 +611,8 @@ void run(const std::string& executable, const fs::path& root)
         compare_record(child, file.bytes);
         CHECK(std::fgetc(child) == EOF);
         CHECK(pclose(child) == 0);
+        // Until the bodies sleep, a restore starts with contacts of the mirror.
+        CHECK(stop != 57 || !saved.handle->snapshot->restored_state().mirror_contacts.empty());
         start = stop;
     }
     CHECK(saved.observe() == uninterrupted.observe());

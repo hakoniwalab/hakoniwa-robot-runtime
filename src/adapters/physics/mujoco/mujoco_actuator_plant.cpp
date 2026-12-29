@@ -1564,10 +1564,6 @@ void MujocoActuatorPlant::state(const HakoRobotRuntimeStateIo& io)
         state::refuse(io, "person " + person.name + " has motion state");
         ok = false;
     }
-    for (const auto& mirror : impl_->mirror_bindings) {
-        state::refuse(io, "mirror " + mirror.mirror_id + " has motion state");
-        ok = false;
-    }
     for (const auto& vehicle : impl_->person_vehicles) {
         state::refuse(io, "city vehicle " + vehicle.name + " has ride state");
         ok = false;

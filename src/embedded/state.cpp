@@ -153,12 +153,8 @@ void SnapshotPublisher::state(const HakoRobotRuntimeStateIo& io)
         vector_state(io, body.angular_velocity);
         state::value(io, "simulation_time_usec", body.simulation_time_usec, max_time);
     }
-    if (!state_.humanoids.empty()
-#if defined(HAKONIWA_ROBOT_RUNTIME_ENABLE_PLANT_DIRECTIVE) && HAKONIWA_ROBOT_RUNTIME_ENABLE_PLANT_DIRECTIVE
-        || !state_.mirror_contacts.empty()
-#endif
-    ) {
-        state::refuse(io, "person and mirror readings cannot be restored");
+    if (!state_.humanoids.empty()) {
+        state::refuse(io, "person readings cannot be restored");
     }
 }
 

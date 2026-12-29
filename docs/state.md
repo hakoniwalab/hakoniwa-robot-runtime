@@ -68,7 +68,7 @@ Increase the version with every change of the values. Parts of RuntimeParts that
 On `ASK`, all reasons together:
 
 - a source, controller, publisher, port, sensor or vibration model without these functions
-- people and mirrored vehicles. They keep many values, and come later
+- people and the vehicles they ride. They keep many values, and come later
 - MuJoCo plugins and installed `mjcb_...` callbacks, as their state is unknown
 - a Runtime whose step has failed
 
