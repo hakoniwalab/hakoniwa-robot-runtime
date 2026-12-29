@@ -55,13 +55,21 @@ public:
     std::uint64_t hash {14695981039346656037ULL};
 };
 
+/** Where the files of the model were read from. The physics never uses it, so a model may be moved. */
+inline bool is_place(std::string_view name)
+{
+    return name == "paths" || name == "npaths" || name == "mesh_pathadr" || name == "skin_pathadr"
+        || name == "hfield_pathadr" || name == "tex_pathadr"
+        || name == "nbuffer"; // The sum of all sizes, those of the paths too
+}
+
 /** friction: geom_friction as loaded, when the caller changes it during the run. */
 inline std::uint64_t fingerprint(const mjModel& model, const mjtNum* friction = nullptr)
 {
     Fingerprint result;
     const std::string_view version(mj_versionString());
     result.add(version.data(), version.size());
-#define X(name) result.add(model.name);
+#define X(name) if (!is_place(#name)) result.add(model.name);
     MJMODEL_SIZES
     X(flg_gravcomp)
     X(flg_surfacevel)
@@ -79,7 +87,7 @@ inline std::uint64_t fingerprint(const mjModel& model, const mjtNum* friction = 
 #undef MJ_M
 #define MJ_M(name) model.name
 #define X(type, name, rows, cols) \
-    result.add(friction && std::string_view(#name) == "geom_friction" ? static_cast<const void*>(friction) \
+    if (!is_place(#name)) result.add(friction && std::string_view(#name) == "geom_friction" ? static_cast<const void*>(friction) \
         : static_cast<const void*>(model.name), sizeof(type) * model.rows * (cols));
     MJMODEL_POINTERS
 #undef X

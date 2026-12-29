@@ -40,7 +40,8 @@ After a refusal on `LOAD` or `LOADED`, destroy the handle.
 `mjData` is saved whole, not only `mj_getState`: values computed in the last step can be read before the next one, and
 bodies that sleep are not in that state. Arrays of the arena have their place in it. No pointer is saved.
 
-The fingerprint is over all numbers and arrays of the `mjModel`, with the friction as loaded. Another model is refused on
+The fingerprint is over all numbers and arrays of the `mjModel`, with the friction as loaded and without the places of its files.
+The same model in another directory is accepted. Another model is refused on
 `CHECK`, and so is a model that somebody has changed during the run in any other way.
 
 A program that runs MuJoCo without the Runtime can save its `mjData` in the same way, with the header

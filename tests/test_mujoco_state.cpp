@@ -2,6 +2,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <fstream>
 #include <memory>
 
 // A program that runs MuJoCo itself and has a callback of its own.
@@ -101,10 +103,47 @@ std::vector<unsigned char> save(const mjModel& model, mjData& data)
     return memory.bytes;
 }
 
+// The same files in another directory are the same model. Another mesh or height is not.
+void moved()
+{
+    namespace fs = std::filesystem;
+    const fs::path base = fs::temp_directory_path() / ("mujoco_state_" + std::to_string(mj_version()) + "_"
+        + std::to_string(reinterpret_cast<std::uintptr_t>(&base)));
+    const auto print = [&](const char* place, const char* corner, float height) {
+        const auto folder = base / place;
+        fs::create_directories(folder);
+        std::ofstream(folder / "part.obj") << "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 0 0 " << corner
+            << "\nf 1 3 2\nf 1 2 4\nf 2 3 4\nf 3 1 4\n";
+        const std::int32_t size[] {2, 2};
+        const float heights[] {0, 1, 0, height};
+        std::ofstream field(folder / "ground.bin", std::ios::binary);
+        field.write(reinterpret_cast<const char*>(size), sizeof(size));
+        field.write(reinterpret_cast<const char*>(heights), sizeof(heights));
+        field.close();
+        std::ofstream(folder / "world.xml") << R"(<mujoco><asset><mesh name="part" file="part.obj"/>
+            <hfield name="ground" file="ground.bin" size="1 1 1 .1"/></asset>
+            <worldbody><geom type="hfield" hfield="ground"/>
+            <body pos="0 0 3"><freejoint/><geom type="mesh" mesh="part"/></body></worldbody></mujoco>)";
+        char error[1000] {};
+        const Model model(mj_loadXML((folder / "world.xml").string().c_str(), nullptr, error, sizeof(error)),
+            mj_deleteModel);
+        if (!model) std::fprintf(stderr, "%s\n", error);
+        CHECK(model);
+        CHECK(model->npaths > 1);
+        return ms::fingerprint(*model);
+    };
+    const auto first = print("a", "1", 1);
+    CHECK(print("a/longer/place", "1", 1) == first);
+    CHECK(print("mesh", "1.5", 1) != first);
+    CHECK(print("height", "1", 2) != first);
+    fs::remove_all(base);
+}
+
 } // namespace
 
 int main()
 {
+    moved();
     const auto model = load("1");
     const auto other = load("1.5");
     mjcb_control = [](const mjModel*, mjData* d) {
