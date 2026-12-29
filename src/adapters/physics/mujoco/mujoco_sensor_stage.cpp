@@ -1,4 +1,5 @@
 #include "adapters/physics/mujoco/mujoco_sensor_stage.hpp"
+#include "hakoniwa/robot_runtime/runtime/sensor/sensor_state_io.hpp"
 #include "runtime/state/parts.hpp"
 
 #include <mujoco/mujoco.h>
@@ -1261,34 +1262,6 @@ namespace {
 
 namespace state = runtime::state;
 
-class SensorIo final : public sa::IStateIo {
-public:
-    explicit SensorIo(const HakoRobotRuntimeStateIo& io) : io_(io) {}
-
-    sa::StateMode mode() const noexcept override
-    {
-        return static_cast<sa::StateMode>(io_.mode);
-    }
-
-    std::uint64_t value(const char* name, sa::StateType type, void* field, std::uint64_t most) override
-    {
-        if (type == sa::StateType::boolean && field) {
-            return state::value(io_, name, *static_cast<bool*>(field));
-        }
-        return io_.value(io_.context, name, static_cast<HakoRobotRuntimeStateType>(type), field, most);
-    }
-
-    void bytes(const char* name, void* data, std::size_t size) override
-    {
-        io_.bytes(io_.context, name, data, size);
-    }
-
-    void refuse(const std::string& reason) override { state::refuse(io_, reason); }
-
-private:
-    const HakoRobotRuntimeStateIo& io_;
-};
-
 template<class T, class Visit>
 void payload(const HakoRobotRuntimeStateIo& io, const char* name,
     std::shared_ptr<const T>& field, Visit visit)
@@ -1483,7 +1456,7 @@ void MujocoSensorStage::sensor_parts(const HakoRobotRuntimeStateParts& parts)
             }
             state::part(parts, "sensor", name.c_str(), info.type, info.version,
                 [&](const auto& io) {
-                    SensorIo adapter(io);
+                    runtime::SensorStateIo adapter(io);
                     object->state(adapter);
                     if (reading) {
                         reading_state(io, sensor->reading);
@@ -1492,7 +1465,7 @@ void MujocoSensorStage::sensor_parts(const HakoRobotRuntimeStateParts& parts)
             if (info.noise) {
                 state::part(parts, "noise", name.c_str(), info.type, info.version,
                     [&](const auto& io) {
-                        SensorIo adapter(io);
+                        runtime::SensorStateIo adapter(io);
                         object->noise(adapter);
                     }, [] {});
             }
