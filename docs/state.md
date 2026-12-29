@@ -1,16 +1,50 @@
 # Saving and restoring a Runtime
 
+**The only host that uses this for now is Athrill with the EV3 board. The form of the values can change** without a
+way to read older ones.
+
 A host can save a Runtime between two steps and restore it in another process. The restored one goes on as the first
 one did: commands, physics, sensors and their noise are the same, bit for bit, on the same system with the same MuJoCo.
+
+## From the command line
+
+With Athrill, two options save and restore the computer and the robot together. This saves at 60 s, and at 70 s to
+compare, then goes on from 60 s and saves at 70 s again:
+
+```sh
+athrill3 --save 60s:ready --save 70s:first --machine <options>
+athrill3 --restore ready --save 70s:second --machine <options>
+diff -r first second && echo same
+```
+
+[Snapshots](https://github.com/toppers/athrill/blob/master/docs/snapshot.md) has the options, what is in the files and
+what to know before giving them away. For an EV3 with a robot, a save takes about 0.1 s, a restore adds about 0.25 s to
+the start and a snapshot has about 2 MB (Apple M2 Pro).
+
+## From a host of your own
+
+This is for the embedded Runtime, which its host drives step by step. The Runtime knows no file format: it gives the host
+parts with values, and the host stores them. One function does everything:
 
 ```c
 #include "hakoniwa/robot_runtime/embedded/state.h"
 
-int32_t hako_robot_runtime_state(HakoRobotRuntime *runtime, const HakoRobotRuntimeStateParts *parts);
-```
+/* parts has your functions begin, end and refuse. refused is set by refuse. */
+int32_t run(HakoRobotRuntime *runtime, HakoRobotRuntimeStateParts *parts, HakoRobotRuntimeStateMode mode)
+{
+    parts->mode = mode;
+    return hako_robot_runtime_state(runtime, parts);
+}
 
-This is for the embedded Runtime, which its host drives step by step. The Runtime knows no file format: it gives the host
-parts with values, and the host stores them.
+/* save, between two steps */
+run(runtime, &parts, HAKO_ROBOT_RUNTIME_STATE_ASK);
+if (!refused) run(runtime, &parts, HAKO_ROBOT_RUNTIME_STATE_SAVE);
+
+/* restore, in a Runtime made with the same parts, ports and typed handles as before */
+run(runtime, &parts, HAKO_ROBOT_RUNTIME_STATE_CHECK);
+if (!refused) run(runtime, &parts, HAKO_ROBOT_RUNTIME_STATE_LOAD);
+if (!refused) run(runtime, &parts, HAKO_ROBOT_RUNTIME_STATE_LOADED);
+```
 
 | Mode | Runtime | Host |
 |---|---|---|
@@ -20,9 +54,10 @@ parts with values, and the host stores them.
 | `LOAD` | takes the values | |
 | `LOADED` | makes what follows from them | |
 
-To restore, create the Runtime with the same parts, ports and typed handles as before, then use
-`CHECK`, `LOAD` and `LOADED`. A refusal on `CHECK` leaves the Runtime as it was.
-After a refusal on `LOAD` or `LOADED`, destroy the handle.
+Look at the returned value of each call as well. A refusal on `CHECK` leaves the Runtime as it was.
+After a refusal or an error on `LOAD` or `LOADED`, destroy the handle.
+
+To compare, save both Runtimes at the same later step. All values are equal, byte for byte.
 
 ## Parts
 
@@ -84,7 +119,7 @@ On `ASK`, all reasons together:
 
 - a source, controller, publisher, port, sensor or vibration model without these functions
 - a setting name used twice in one part
-- people and the vehicles they ride. They keep many values, and come later
+- people and the vehicles they ride. They keep many values
 - MuJoCo plugins and installed `mjcb_...` callbacks, as their state is unknown
 - a Runtime whose step has failed
 

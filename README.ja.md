@@ -65,6 +65,7 @@ PDU Definition / Endpoint config の構文そのものは `hakoniwa-pdu-endpoint
 
 - [docs/design.md](docs/design.md) — Runtime architecture / responsibility boundary
 - [docs/design-embedded-runtime.md](docs/design-embedded-runtime.md) — 組み込み共有ライブラリ、共通 C I/O と外部型・アダプタ登録
+- [docs/state.md](docs/state.md) — 動いているシミュレーションを保存し、後でそこから再開する（今は Athrill の EV3 だけ。英語）
 - [docs/state-publishers.md](docs/state-publishers.md) — JSON で設定する関節・ボディ状態の配信
 - [docs/configuration.md](docs/configuration.md) — Asset Manifest、Runtime config、actuator / controller / state-output、PDU / Endpoint contract
 - [docs/howto-add-robot-event.md](docs/howto-add-robot-event.md) — 自分のロボットのイベント（ボタンで箱を落とすなど）を、Runtime を変えずに足す手順
